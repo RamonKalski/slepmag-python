@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+
+# Outputs made by the steps
+/results/
+/figures/
+/cache/
+
+# Your data (keep the folder and its note)
+/data/*
+!/data/README.txt
+
+# Cookbook: worked-example run and Slepian cache (remade by make_cookbook_figures.py)
+cookbook/_worked_example/
+cookbook/cache/
+cookbook/figures/*.png
+
+# LaTeX build files
+cookbook/*.aux
+cookbook/*.fdb_latexmk
+cookbook/*.fls
+cookbook/*.log
+cookbook/*.out
+cookbook/*.toc
+cookbook/*.synctex.gz

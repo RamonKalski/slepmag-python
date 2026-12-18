@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: >-
+  This is a Python version of the MATLAB package MercuryNorthCalorisMag
+  (Plattner, 2025), built on the MATLAB Slepian toolbox (Plattner, 2023).
+  If you use it, please cite those and Kalski et al. (2025).
+title: "slepmag-python: regional crustal magnetic field models and source depths (Python version of MercuryNorthCalorisMag)"
+type: software
+authors:
+  - family-names: Kalski
+    given-names: Ramon
+license: GPL-3.0-only
+repository-code: "https://github.com/RamonKalski/slepmag-python"
+keywords:
+  - Slepian functions
+  - crustal magnetic field
+  - magnetization depth
+  - multitaper spectrum
+  - planetary science
+references:
+  - type: software
+    title: "MercuryNorthCalorisMag: v0.9.9"
+    authors:
+      - family-names: Plattner
+        given-names: Alain M.
+    year: 2025
+    publisher:
+      name: Zenodo
+    doi: 10.5281/zenodo.14521522
+  - type: software
+    title: "Slepian: v1.2.0"
+    authors:
+      - family-names: Plattner
+        given-names: Alain M.
+    year: 2023
+    publisher:
+      name: Zenodo
+    doi: 10.5281/zenodo.598177
+  - type: article
+    title: "Crustal magnetization source depths north of the Caloris Basin, Mercury"
+    authors:
+      - family-names: Kalski
+        given-names: Ramon
+      - family-names: Plattner
+        given-names: Alain M.
+      - family-names: Johnson
+        given-names: C. L.
+      - family-names: Crane
+        given-names: K. T.
+    journal: Geophysical Research Letters
+    volume: 52
+    year: 2025
+    doi: 10.1029/2024GL114444

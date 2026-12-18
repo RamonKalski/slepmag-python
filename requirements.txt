@@ -1,0 +1,5 @@
+numpy>=1.24
+scipy>=1.10
+pyshtools>=4.10
+matplotlib>=3.6    # figures (step 5 and the cookbook)
+h5py>=3.8          # only for MATLAB v7.3 .mat files

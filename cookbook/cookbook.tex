@@ -1,0 +1,814 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{codebg}{HTML}{F5F5F5}
+\definecolor{codecomment}{HTML}{5A6B7A}
+\definecolor{codekey}{HTML}{1757AC}
+\definecolor{codestr}{HTML}{8F1D1E}
+\lstset{language=Python, basicstyle=\ttfamily\small, backgroundcolor=\color{codebg},
+  commentstyle=\color{codecomment}, keywordstyle=\color{codekey}, stringstyle=\color{codestr},
+  frame=single, rulecolor=\color{codebg}, framesep=4pt, xleftmargin=6pt, xrightmargin=6pt,
+  columns=fullflexible, keepspaces=true, showstringspaces=false, breaklines=true,
+  aboveskip=8pt, belowskip=8pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlength{\parskip}{4pt}
+
+\title{Cookbook for \texttt{slepmag}\\[4pt]
+\large Regional magnetic field models and source depths from satellite data\\[4pt]
+\normalsize A Python version of the MATLAB code \code{MercuryNorthCalorisMag}}
+\author{Python version: Ramon Kalski\\[2pt]
+\small Original MATLAB code: Alain M.\ Plattner}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{What this cookbook covers}
+
+\paragraph{Where this code comes from.} \code{slepmag} is a Python conversion of the MATLAB
+package \code{MercuryNorthCalorisMag} version 0.9.9 \citep{plattner2025software}, which is
+built on the MATLAB \code{Slepian} toolbox \citep{plattner2023slepian}. The MATLAB code was
+used to find the depth of magnetized crust north of the Caloris Basin on Mercury
+\citep{kalski2025}. The Python version follows the same method and steps,
+but it is written for any planet and any region, with the study-specific parts removed.
+If you use it, please cite the MATLAB software and the papers that describe the method
+(Section~\ref{sec:cite}).
+
+\code{slepmag} works with spacecraft measurements of the three components of a
+planet's magnetic field over a region. It does not depend on the planet: you give the
+planet radius, the region and the data. It does four things:
+\begin{enumerate}
+  \item builds a model of the crustal field in the region from the data, using
+        Slepian functions that are concentrated in the region at spacecraft altitude \citep{plattner2017};
+  \item chooses how many Slepian functions (the number $J$) to use, by checking how
+        well each model predicts data that were left out of the fit;
+  \item measures the power spectrum of the model field inside the region with several
+        tapers (a multitaper estimate) \citep{wieczorek2005,wieczorek2007,dahlen2008,plattner2024};
+  \item compares that spectrum with the spectrum expected from randomly magnetized
+        circular patches in a thin layer at some depth, and finds the depth and patch
+        size that fit best \citep{wieczorek2018,gong2021}.
+\end{enumerate}
+
+Each part has a short recipe: what it does, the lines of code that run it, and what the
+output looks like. Sections~\ref{sec:start}--\ref{sec:figures} follow the order of the five
+step scripts. Section~\ref{sec:recovery} shows how well a depth can be recovered,
+Section~\ref{sec:synthetic} walks through a complete run, and Section~\ref{sec:cap}
+shows how to measure the spectrum in a spherical cap instead of a box.
+
+\paragraph{The example study.} All figures use one synthetic example: a planet of radius
+3389.5~km, an inversion region from 140$^\circ$ to 220$^\circ$E and 60$^\circ$S to 30$^\circ$S,
+a spectrum region from 150$^\circ$ to 210$^\circ$E and 55$^\circ$S to 35$^\circ$S (or a
+14$^\circ$ cap at 180$^\circ$E, 45$^\circ$S), and data at 30 to 130~km altitude. The field comes from a layer of magnetized patches at a known
+depth, so every result can be checked against the truth. All figures are made by
+\code{cookbook/make\_cookbook\_figures.py}.
+
+%=====================================================================
+\section{Getting started}\label{sec:start}
+
+\subsection{Install}
+The code needs Python 3.9 or newer and these packages:
+\begin{lstlisting}[language=bash]
+pip install -r requirements.txt     # numpy, scipy, pyshtools, matplotlib, h5py
+\end{lstlisting}
+\code{h5py} is only needed for MATLAB version 7.3 \code{.mat} files.
+
+\subsection{Folder layout}
+\begin{lstlisting}[language=bash]
+settings.py              study settings
+step1_find_best_j.py     models for many J, scored on left-out data
+step2_collect_parts.py   merge runs, mean model for each J
+step3_chisq_map.py       local spectrum and chi-square map
+step4_source_depth.py    best-fitting source depth
+step5_figures.py         figures
+slepmag/                 the functions the steps use
+tests/run_synthetic_pipeline.py   complete run on synthetic data
+cookbook/                this document and the script for its figures
+\end{lstlisting}
+Run each step from the package folder, for example \code{python step3\_chisq\_map.py}.
+
+\subsection{Settings}
+Study choices go in \code{settings.py}. The study values start empty; each step stops with
+a short message naming any that are still missing. For the example study:
+\begin{lstlisting}
+RPLANET = 3389.5                 # planet radius [km]
+INVERSION_REGION = {"name": "example_inversion", "box": [140, 220, -60, -30]}
+SPECTRUM_REGION = {"name": "example_spectrum", "box": [150, 210, -55, -35]}
+LMAX = 134                       # maximum spherical-harmonic degree
+LTAP = 6                         # taper bandwidth
+LRNG = (26, 128)                 # degrees used in the depth fit
+\end{lstlisting}
+The inversion region is where the data are fit. The spectrum region is smaller, so the
+tapers stay away from the edges of the model, where it is least reliable. Each step script
+also has a short settings block at its top for choices that belong to that step only.
+
+\paragraph{Choosing \code{LMAX}.} The data must sample the shortest wavelength in the model
+at least twice (the Nyquist rule). A wavelength $\lambda$ on a planet of radius $R$ belongs
+to degree $\ell \approx 2\pi R/\lambda$, so with spacecraft tracks a distance $\Delta$ apart,
+\begin{equation}
+L \approx \frac{2\pi R}{2\Delta}.
+\end{equation}
+Use the widest track spacing inside the region. For tracks 55~km apart on a planet of radius
+2440~km this gives $L \approx 139$; \citet{kalski2025} used 134. The field also weakens with
+degree as $(R/(R+h))^{\ell}$ at altitude $h$, so check that the expected field at degree $L$ is
+still above the noise level of the data.
+
+\paragraph{Choosing \code{LTAP}.} Use the smallest taper bandwidth for which at least one
+taper has more than half of its energy inside the spectrum region \citep{kalski2025}.
+A smaller bandwidth blurs the spectrum less, but its tapers spread outside the region.
+\code{choose\_ltap} finds it:
+\begin{lstlisting}
+from slepmag.spectrum import choose_ltap
+print(choose_ltap(make_region(S.SPECTRUM_REGION)))   # (6, 0.578) for the example
+\end{lstlisting}
+Step 3 prints a note when the best taper of the chosen \code{LTAP} is below this limit.
+
+\paragraph{Choosing \code{LRNG}.} The upper end is at most $L - L_\text{tap}$ (Section~\ref{sec:spectrum}).
+The lower end must skip the low degrees that the data processing or the regional model
+cannot keep:
+\begin{itemize}
+  \item If the data were high-pass filtered along the tracks (see Data below), wavelengths
+        longer than the filter length $\lambda_f$ were removed. These are degrees below
+        $2\pi R/\lambda_f$, and the tapers blur them over $L_\text{tap}$ more degrees, so start at
+        $2\pi R/\lambda_f + L_\text{tap}$. \citet{kalski2025} filtered at about 800~km on a
+        planet of radius 2440~km: $2\pi \cdot 2440/800 \approx 19$, rounded to 20, plus 6 gives 26.
+  \item Wavelengths about as long as the region are only partly held by a regional model, so
+        the spectrum's shape is distorted there. Section~\ref{sec:fitrange} shows how to find
+        this limit with synthetic data; for the example it is also near degree 26.
+\end{itemize}
+Use the larger of the two.
+
+\subsection{Data}
+Put the data in one file with one row per measurement: a \code{.csv} or \code{.txt}
+table, a \code{.npy} array, or a matrix in a \code{.mat} file (name it in
+\code{DATA\_VARIABLE}). Set the column numbers, counting from 1:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+key & default column & meaning \\
+\midrule
+\code{lon} & 1 & longitude [degrees] \\
+\code{lat} & 2 & latitude [degrees] \\
+\code{alt} & 3 & altitude above \code{RPLANET} [km] \\
+\code{Br} & 4 & radial field [nT] \\
+\code{Bt} & 5 & colatitudinal (southward) field [nT] \\
+\code{Bp} & 6 & longitudinal (eastward) field [nT] \\
+\bottomrule
+\end{tabular}
+\end{center}
+A text file may start with one header line. Rows with a missing value (NaN) in any of these
+columns are skipped, with a message giving how many.
+
+\paragraph{Preparing the data.} \code{slepmag} fits the field of the crust only, so prepare the
+data first. The steps \citet{kalski2025} used for spacecraft data are a good guide:
+\begin{itemize}
+  \item keep only low-altitude data (they kept data below 130~km), where the crustal field is strongest;
+  \item subtract a model of the planet's main field and of the fields from outside the planet;
+  \item keep only magnetically quiet times, using a disturbance index if one exists;
+  \item high-pass filter each track to remove what is left of the large-scale outside fields,
+        and note the filter length, because it sets the lower end of \code{LRNG}.
+\end{itemize}
+To read the data yourself:
+\begin{lstlisting}
+import settings as S
+from slepmag.data import load_data
+
+d = load_data(S.DATA_FILE, S.DATA_COLUMNS, S.RPLANET, S.DATA_VARIABLE)
+print(d.keys())      # lon, lat, alt, Br, Bt, Bp, rad (rad = alt + RPLANET)
+\end{lstlisting}
+
+%=====================================================================
+\section{Regions}\label{sec:regions}
+
+A region is either a longitude--latitude box or a spherical cap:
+\begin{lstlisting}
+from slepmag.regions import make_region
+
+box = make_region({"name": "example_inversion", "box": [140, 220, -60, -30]})
+cap = make_region({"name": "example_cap", "cap": [15, 180, -45]})   # radius, lon, lat
+
+print(box.area_fraction())               # 0.0407: share of the sphere's area
+inside = box.contains(d["lon"], d["lat"])   # True for points in the box
+near = box.contains(d["lon"], d["lat"], extend=30)   # box widened by 30 degrees
+\end{lstlisting}
+A box may cross longitude 0: \code{[350, 20, -10, 10]} runs from 350$^\circ$ east to
+20$^\circ$ east. Every function that takes a region accepts either shape. The
+\code{"name"} labels saved files, so give each region its own.
+
+%=====================================================================
+\section{Slepian functions}\label{sec:slepian}
+
+\subsection{What they are}
+A field model is a set of spherical-harmonic coefficients up to degree $L$; at
+$L = 134$ that is $(L+1)^2 = 18{,}225$ coefficients. Data from one region cannot
+determine all of them. The Slepian functions are a new set of basis functions, each a
+combination of the spherical harmonics \citep{simons2006,plattner2017}, sorted by how much of their field at
+spacecraft altitude falls inside the region. The first few are almost entirely inside;
+later ones are mostly outside. A regional model uses only the best $J$ of them.
+
+Each function comes with a concentration value: the share of its field energy, at
+spacecraft altitude, that lies inside the region (per unit of coefficient size). Roughly
+$J_0 = (\text{area fraction}) \times (L+1)^2$ functions are well concentrated; for the
+example region at $L = 134$, $J_0 = 741$.
+
+\subsection{Recipe}
+\begin{lstlisting}
+from slepmag.slepian import vector_slepian
+
+region = make_region(S.INVERSION_REGION)
+rsat = 3470.0                     # mean spacecraft radius over the region [km]
+H, V = vector_slepian(region, S.LMAX, rsat, S.RPLANET, jmax=2500,
+                      cache_dir=S.CACHE_DIR)
+# H: 18225 x 2500, one function per column (potential coefficients at RPLANET)
+# V: concentration values, best first
+\end{lstlisting}
+The first call builds and solves the localization kernel; at $L = 134$ this takes 5 to 10
+minutes on a laptop, because the kernel splits into two independent halves (functions
+symmetric and antisymmetric about the box's center longitude). The result is saved in
+\code{CACHE\_DIR} and loaded on later calls with the same region, degree and radii.
+Memory use peaks near 3~GB at $L = 134$. Step 1 sets \code{rsat} to the mean radius of
+the data inside the region, rounded to a whole kilometer.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/slepian_functions.pdf}
+\caption{Top: concentration of the altitude-aware Slepian functions for the example
+region ($L = 134$, spacecraft radius 3470~km), relative to the best function. The dotted
+line marks $J_0 = 741$. Bottom: radial field at spacecraft altitude of functions 1, 371,
+741 and 1482. Solid outline: inversion region; dashed: spectrum region.}
+\label{fig:slepian}
+\end{figure}
+
+\subsection{Round-off limit}
+Figure~\ref{fig:slepian} shows the concentration values falling steadily past $J_0$ and
+reaching the round-off level of double-precision arithmetic (about $10^{-16}$ of the best
+value) near $J = 1950$ for the example. Functions beyond that point are not uniquely defined: two
+programs, or the same program on two machines, can return different ones, so models that
+use them cannot be reproduced exactly. Check where this happens for your own region and
+degree from \code{V}, and keep $J$ below it.
+
+%=====================================================================
+\section{Fitting the data with $J$ Slepian functions}\label{sec:invert}
+
+\subsection{How the fit works}
+For a chosen $J$, the model is a combination of the first $J$ Slepian functions. The
+coefficients come from a least-squares fit to all three field components. The fit is then
+repeated 10 times with each datum weighted by one over the size of its last misfit
+(iteratively reweighted least squares). This approximates a fit that minimizes the sum of
+absolute misfits, so a few large outliers pull less on the model.
+
+\subsection{Recipe}
+\begin{lstlisting}
+import numpy as np
+from slepmag.inversion import local_int_field
+from slepmag.harmonics import gradient_at_points
+
+theta = np.radians(90 - d["lat"])     # colatitude [radians]
+phi = np.radians(d["lon"])
+coef = local_int_field([d["Br"], d["Bt"], d["Bp"]], d["rad"], theta, phi,
+                       H, J=741, rplanet=S.RPLANET, niter=10)
+
+# Field of the model at any points: rows are radial, colatitudinal, longitudinal
+B = gradient_at_points(coef, theta, phi, d["rad"], S.RPLANET)
+\end{lstlisting}
+\code{coef} holds the potential coefficients of the model at the planet radius (see
+Appendix~\ref{sec:conventions} for their order and normalization). When fitting many values
+of $J$ to the same data, compute the field of all Slepian functions at the data once
+with \code{slepian\_design} and pass it as \code{F}; step 1 does this.
+
+%=====================================================================
+\section{Choosing $J$ (steps 1 and 2)}\label{sec:selectj}
+
+\subsection{Idea}
+Too few Slepian functions miss real structure; too many fit noise and spread energy
+outside the region. Step 1 scores each $J$ by how well the model predicts data it has not
+seen:
+\begin{enumerate}
+  \item The sphere is split into 5,120 near-equal-area triangles (a divided icosahedron).
+        Each data point is kept with probability \code{NPTS}/(points in its triangle), so
+        each triangle keeps about \code{NPTS} points and densely sampled areas are thinned.
+  \item The kept points inside the inversion region are fit for every $J$ in the list.
+  \item Each model predicts the left-out points inside the region; the misfit is the root
+        mean square (RMS) over the three components.
+\end{enumerate}
+This is repeated \code{NRUNS} times with new random subsamples. The $J$ values are set by
+a scale factor: $J = \text{SF} \times (\text{area fraction}) \times (L+1)^2$, so SF $= 1$
+gives $J_0$.
+
+\subsection{Recipe}
+Edit the settings block at the top of \code{step1\_find\_best\_j.py}:
+\begin{lstlisting}
+PART_NAME = "part1"
+NRUNS = 5                  # random subsamples in this part
+NPTS = 86                  # target points kept per mesh triangle
+SF = np.round(np.arange(0.5, 4.5 + 1e-9, 0.05), 2)
+NITER = 10                 # reweighting passes (0 = plain least squares)
+SEED = None                # set a number for repeatable runs (a different one per part)
+\end{lstlisting}
+then run it. Each run fits every $J$ in the list, so a run takes a long time at high
+degree. Spread the work over several part files (different \code{PART\_NAME} values, on
+one or several machines) and merge them with step 2:
+\begin{lstlisting}
+# step2_collect_parts.py
+PART_NAMES = ["part1", "part2"]
+SAVE_NAME = "models"
+\end{lstlisting}
+Step 2 writes \code{results/models.npz} with \code{sf}, \code{J}, the misfits of every run
+(\code{errB}, and per component \code{errBr}, \code{errBt}, \code{errBp}), the spacecraft radius
+\code{rsat}, and \code{meancoefs}, the mean model for each $J$ (one column per $J$). The mean
+is the sum of all models divided by the total number of runs, so parts of different size
+count correctly. To load it:
+\begin{lstlisting}
+from slepmag.data import load_models, pick_model, choose_j
+
+models = load_models("results/models.npz")
+J = choose_j(models)                   # J at the transition of the misfit curve
+k, J = pick_model(models, J)           # its column
+coef = models["meancoefs"][:, k]
+\end{lstlisting}
+
+\subsection{Reading the result}
+Choose $J$ where the misfit curve changes from a steep slope to a gentle one
+\citep{kalski2025}. Below that point the model misses structure inside the region. Above it
+the misfit barely improves, and the extra functions mainly add field along and outside the
+region's edges, where there are no data to control it. The lowest misfit is usually at a
+larger $J$, so it is not the best choice.
+
+\code{choose\_j} finds the transition by default: it scales both axes of the mean misfit
+curve to 0--1 and takes the point farthest below the straight line from the first to the
+last point. Check the result on the plotted curve, and keep $J$ below the round-off point of
+Section~\ref{sec:slepian}:
+\begin{lstlisting}
+J = choose_j(models)                 # transition of the misfit curve
+J_low = choose_j(models, rule="min") # lowest mean misfit, for comparison
+\end{lstlisting}
+Figure~\ref{fig:synth-select} (Section~\ref{sec:synthetic}) shows the curve of the worked
+example: it falls steeply up to $J = 927$ and is nearly flat after it. The map of a larger $J$
+and its difference from the chosen model show the extra field along the region's edges.
+To see how much the choice matters, repeat steps 3 and 4 for a few $J$ values near the
+transition (step 4 takes a list).
+
+%=====================================================================
+\section{Local spectrum}\label{sec:spectrum}
+
+\subsection{Idea}
+The model field is multiplied by each of the $(L_\text{tap}+1)^2$ scalar Slepian tapers of
+the spectrum region (bandwidth $L_\text{tap}$ = \code{LTAP}), and the power spectrum of each
+product is computed. The local spectrum is the average of these single-taper spectra,
+weighted by each taper's concentration. Their weighted standard deviation is the
+uncertainty $\sigma$ used in the depth fit. The spectrum is scaled like the Lowes spectrum
+of the field: at degree $\ell$ it is the power of the radial and horizontal field together.
+Multiplying by a taper of bandwidth $L_\text{tap}$ blurs the spectrum over
+$\pm L_\text{tap}$ degrees, so degrees within $L_\text{tap}$ of either end are left out of the fit.
+
+\subsection{Recipe}
+\begin{lstlisting}
+from slepmag.spectrum import local_spectrum
+
+region = make_region(S.SPECTRUM_REGION)
+spec, sig, single, V = local_spectrum(coef, S.LTAP, region, S.RPLANET, ntap=None)
+# spec, sig: degrees 0..L;  single: one spectrum per taper;  V: taper concentration
+\end{lstlisting}
+\code{ntap=None} uses all $(L_\text{tap}+1)^2$ tapers (49 for $L_\text{tap} = 6$).
+
+%=====================================================================
+\section{Source model and chi-square map (step 3)}\label{sec:chisq}
+
+\subsection{Source model}
+The source model is a thin layer at radius $r_s$ (depth $R - r_s$) holding randomly
+oriented, uniformly magnetized circular patches of angular radius $\theta$. Its expected
+spectrum, \code{wieczorek\_spectrum}, falls off with degree faster for a deeper layer
+(by a factor $(r_s/R)^{2\ell}$) and is shaped at high degree by the patch size. Before it is
+compared with the local spectrum, it goes through the same blurring the tapers cause (the
+coupling matrix of the multitaper method). For each trial depth and patch size, the
+amplitude $A$ is the weighted least-squares best fit, and the misfit is the reduced
+chi-square
+\begin{equation}
+\chi^2_\nu = \frac{1}{n - 3}\sum_{\ell=\ell_1}^{\ell_2}
+\left(\frac{A\,S^\text{model}_\ell - S_\ell}{\sigma_\ell}\right)^2 ,
+\end{equation}
+with $n$ the number of degrees from $\ell_1$ to $\ell_2$ and three fitted quantities
+(depth, patch size and amplitude).
+
+\subsection{Recipe}
+Set the model file, $J$ and the search grid in \code{step3\_chisq\_map.py}:
+\begin{lstlisting}
+MODELS_FILE = os.path.join(S.RESULTS_DIR, "models.npz")
+J_CHOICE = None                                   # None = transition of the misfit curve
+DEPTHS = np.arange(0.0, 100.0 + 1e-9, 0.5)        # source depths [km]
+PATCH_DEG = np.round(np.arange(0.05, 2.09 + 1e-9, 0.02), 2)   # patch radii [deg]
+\end{lstlisting}
+A grid of about 200 depths by 100 patch sizes takes about 10 seconds. The output file holds
+\code{csq} (the map), \code{rsource}, \code{patch\_deg}, \code{MTspec} (the local spectrum),
+\code{sig} and \code{min\_per\_depth}. The same pieces can be used directly:
+\begin{lstlisting}
+from slepmag.depth import chisq_grid, min_chisq_per_depth
+
+rsource = S.RPLANET - DEPTHS
+csq = chisq_grid(spec, sig, rsource, PATCH_DEG, S.lrng(), S.LTAP, S.RPLANET)
+best_per_depth = min_chisq_per_depth(csq)
+\end{lstlisting}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/depth_example.pdf}
+\caption{One random field from a layer of 0.5$^\circ$ patches at 40~km depth ($L = 134$).
+Left: local spectrum (black) with the spread of the single-taper spectra (gray), the
+best-fitting source model (blue), and the best source models at fixed depths of 10 and
+30~km (dashed and dotted). Center: reduced chi-square over source depth and patch radius
+(in km along the surface); the circle marks the lowest value. Right: lowest chi-square at
+each depth.}
+\label{fig:spectrum}
+\end{figure}
+
+\subsection{Reading the result}
+Figure~\ref{fig:spectrum} shows a field made from a layer at 40~km. The lowest chi-square
+is at 36.5~km with 0.60$^\circ$ patches, and the simplex search of step 4 gives 36.4~km,
+against the true 40~km and 0.5$^\circ$. The map shows the trade-off between depth and patch size: a shallower
+layer of larger patches can give a similar spectrum to a deeper layer of smaller ones, so
+the low-misfit area runs diagonally. When the lowest value sits on the edge of the patch
+size grid, the data set only an upper limit on patch size.
+
+\subsection{Range of acceptable depths}
+A value $\chi^2_\nu = 1$ means the model fits the spectrum as well as its uncertainty
+$\sigma_\ell$ allows. Values below 1 mean the scatter of the single-taper spectra is large
+compared with the misfit, so many depths fit within it. Following \citet{kalski2025}, report
+the depths for which some patch size gives $\chi^2_\nu \le 1$. For many degrees of freedom
+$\nu = n - 3$, $\chi^2_\nu$ has a spread from chance alone of about $\sigma_\chi = \sqrt{2/\nu}$
+\citep{box1978}, so also report the depths within $\chi^2_\nu \le 1 + k\,\sigma_\chi$ for
+$k = 1$ or 2. Step 3 prints these ranges, and the step 5 map draws $\chi^2_\nu = 1$ as a solid
+contour and $1 + \sigma_\chi$, $1 + 2\sigma_\chi$ and $1 + 3\sigma_\chi$ as dashed contours:
+\begin{lstlisting}
+from slepmag.depth import depth_ranges
+print(depth_ranges(best_per_depth, DEPTHS, S.lrng()))
+# {0: (shallowest, deepest) with chi-square <= 1, 1: ... <= 1 + sigma, 2: ...}
+\end{lstlisting}
+The ranges are usually wide, as they were for \citet{kalski2025}: the spectrum of one region
+rarely pins the depth down tightly (see also Section~\ref{sec:recovery}).
+
+\paragraph{Depth below the surface.} Depths are measured below the reference radius $R$, not
+below the local surface. To give a depth below the surface, correct by the mean topography
+(height above $R$) in the spectrum region: with mean topography $-1$~km, a depth of 11~km below
+$R$ is 10~km below the surface.
+
+\paragraph{Other source models.} \code{wieczorek\_spectrum} is the spectrum of uniformly
+magnetized patches of finite size \citep{wieczorek2018}. The spectrum of
+\citet{voorhies2002} assumes magnetization that changes direction over very short
+distances. For small patches the two are about the same, so the small-patch side of the
+chi-square map also shows what the \citet{voorhies2002} spectrum would give.
+
+%=====================================================================
+\section{Best-fitting depth (step 4)}\label{sec:depth}
+
+Step 4 finds the depth and patch size directly, with a simplex search (Nelder--Mead). At
+each trial point the amplitude is solved exactly, so the search only moves in two
+quantities. It starts from the best point of a coarse grid and runs until it converges.
+\begin{lstlisting}
+from slepmag.depth import fit_source_depth
+
+fit = fit_source_depth(spec, sig, S.lrng(), S.LTAP, S.RPLANET,
+                       patch_bounds=(0.01, 5.0), depth_bounds=(0.0, 300.0))
+print(fit["depth"], fit["patch_deg"], fit["chisq"], fit["converged"])
+# fit["fit"] is the fitted model spectrum
+\end{lstlisting}
+\code{fit["at\_bound"]} lists any result that stopped at a search bound, and step 4 prints a
+note for it: such a value is a limit, not a measurement. A patch size at its lower bound,
+for example, means the fit prefers patches small enough that their size no longer affects
+the spectrum in the fitted degrees.
+
+%=====================================================================
+\section{How well can a depth be recovered?}\label{sec:recovery}
+
+A region holds one random realization of the source layer, so its spectrum scatters
+around the expected one, and so does the fitted depth. To see how much, make many random
+fields with the spectrum of a known layer, measure each one's local spectrum, and fit a
+depth, exactly as in steps 3 and 4:
+\begin{lstlisting}
+from slepmag.spectrum import wieczorek_spectrum
+from slepmag.harmonics import n_coef
+
+l = np.arange(S.LMAX + 1)
+S_l = wieczorek_spectrum(S.RPLANET - 40.0, 0.5, S.RPLANET, S.LMAX)
+sd = np.sqrt(S_l / ((l + 1) * (2 * l + 1) ** 2))     # size of each coefficient
+coef = np.random.default_rng(0).standard_normal(n_coef(S.LMAX)) \
+       * sd[np.repeat(l, 2 * l + 1)]
+spec, sig, _, _ = local_spectrum(coef, S.LTAP, region, S.RPLANET)
+print(fit_source_depth(spec, sig, S.lrng(), S.LTAP, S.RPLANET)["depth"])
+\end{lstlisting}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/depth_recovery.pdf}
+\caption{Depths fitted to 20 random fields from a layer at 40~km ($L = 134$, the example
+spectrum region). Gray band: mean $\pm$ one standard deviation.}
+\label{fig:recovery}
+\end{figure}
+
+For the example (Figure~\ref{fig:recovery}) the estimates have a mean of 38.1~km against
+the true 40~km, and a standard deviation of 8.9~km; they range from 17.4 to 50.5~km. This spread comes only
+from the randomness of the sources; it does not include data noise or the choice of $J$.
+It is one way to attach an uncertainty to a fitted depth: repeat this test with the planet
+radius, spectrum region, degree, fitted depth and patch size of your own study.
+
+%=====================================================================
+\section{Figures (step 5)}\label{sec:figures}
+
+\code{step5\_figures.py} makes the figures in this cookbook for any result file. Choose
+them in its settings block:
+\begin{lstlisting}
+FIGURES = ["data", "select_j", "spectrum"]
+MODEL_J = None         # model to map and analyze (None = misfit transition)
+OTHER_J = None         # second model for comparison maps (None = map one model)
+EXTRA_DEPTHS = [10, 30]   # up to 3
+MARKERS = []           # extra circles to draw: (radius, lon, lat) [deg]
+MAP_CENTER = None      # None = center of the inversion region
+ROUNDOFF_SF = None     # shade J above this SF; None = no shading
+\end{lstlisting}
+\begin{itemize}
+  \item \code{"data"}: spacecraft altitude and radial field of the data near the region.
+  \item \code{"select\_j"}: misfit for each $J$ with maps of the models (Figure~\ref{fig:synth-select}).
+  \item \code{"spectrum"}: local spectrum and chi-square map (Figure~\ref{fig:spectrum});
+        needs the step 3 file.
+\end{itemize}
+Maps use an equal-area projection centered on the region. Each figure is saved as PNG and
+PDF in \code{FIG\_DIR}. To shade the round-off range, read the round-off point off the
+concentration values $V$ (Section~\ref{sec:slepian}) and set
+\code{ROUNDOFF\_SF} $= J_\text{round} / J_0$.
+
+%=====================================================================
+\section{Worked example: the whole workflow}\label{sec:synthetic}
+
+{\sloppy This example runs all five steps on synthetic data with a known answer, the way a real
+study would run. It uses \code{tests/run\_synthetic\_pipeline.py} with these settings
+(set in \code{cookbook/make\_cookbook\_figures.py}):\par}
+\begin{enumerate}
+  \item a random field model to degree 134 from a layer of 0.5$^\circ$ patches at 40~km
+        depth, scaled to about 20~nT at 100~km altitude;
+  \item 60,000 random points from 120$^\circ$ to 240$^\circ$E and 70$^\circ$S to 20$^\circ$S at
+        30--130~km altitude (24,336 of them inside the inversion region), with 2~nT of random
+        noise added to each component, saved as a \code{.csv} file;
+  \item step 1 with 2 runs, \code{NPTS = 60} and SF from 0.5 to 2.5 (J from 371 to 1853,
+        below the round-off point near 1950), then steps 2 to 5 with \code{LRNG = (26, 128)}.
+\end{enumerate}
+The run takes about 20 minutes on a laptop, most of it in step 1.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/worked_data.pdf}\\[4pt]
+\includegraphics[width=\textwidth]{figures/worked_select.pdf}
+\caption{Worked example. Top: altitude and radial field of the synthetic data (every 10th
+point). Bottom: misfit to left-out data for each $J$ (the two runs overlap), and the models
+for $J = 927$ (the transition) and $J = 1112$ (the lowest misfit) with their difference.}
+\label{fig:synth-select}
+\end{figure}
+
+\paragraph{Choosing $J$.} The misfit (Figure~\ref{fig:synth-select}) falls steeply from
+12~nT at $J = 371$ to 2.14~nT at $J = 927$ and then hardly changes; its lowest value, 2.05~nT,
+is at $J = 1112$. \code{choose\_j} picks the transition, $J = 927$, and steps 3 to 5 use it.
+Its field matches the true field at the data points inside the region to 2.5\% (1.3\% for
+$J = 1112$). The two models look the same inside the region; the extra functions of the
+$J = 1112$ model add field mainly along and outside the region's edges.
+
+\subsection{Choosing the fit range}\label{sec:fitrange}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/fit_range.pdf}
+\caption{Local power of the worked-example models divided by that of the true field, by
+degree. The shaded band is the fit range, degrees 26 to 128.}
+\label{fig:fitrange}
+\end{figure}
+
+Because the true field is known, the local spectrum of each model can be divided by that of
+the true field (Figure~\ref{fig:fitrange}). From degree 26 up, the models from $J = 741$ up hold a
+steady 55--85\% of the true power, so the shape of the spectrum, which sets the depth, is kept.
+Below degree 26 the share drops and varies (to 3\% for the $J = 556$ model at degree 8),
+because those wavelengths are as long as the region. Fitting from degree 6 instead of 26
+moves the fitted depth of the $J = 927$ model from 31.4~km to 0~km, the shallowest allowed. Too few functions
+also lose the highest degrees: the $J = 556$ model has almost no power above degree 115.
+For your own study, make synthetic data with the same regions, altitudes and degree, run
+the steps, and make this comparison to set \code{LRNG}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/worked_spectrum.pdf}
+\caption{Worked example: local spectrum and chi-square map of the $J = 927$ model.
+The true layer is at 40~km with 0.5$^\circ$ patches. Solid contour: $\chi^2_\nu = 1$;
+dashed: $1 + \sigma_\chi$, $1 + 2\sigma_\chi$ and $1 + 3\sigma_\chi$.}
+\label{fig:synth-spectrum}
+\end{figure}
+
+\paragraph{The depth.} The fit puts the layer at 31.4~km with 0.92$^\circ$ patches
+(Figure~\ref{fig:synth-spectrum}; the chi-square grid gives 30.0~km and 0.95$^\circ$). The true
+field of this random realization, analyzed the same way, gives 27.6~km, so most of the
+difference from 40~km comes from the randomness of the sources (Section~\ref{sec:recovery}),
+not from the inversion. Step 3 prints the range of acceptable depths: $\chi^2_\nu \le 1$ from
+0 to 65.6~km, and $\chi^2_\nu \le 1 + \sigma_\chi$ from 0 to 66.9~km ($\sigma_\chi = 0.14$).
+The true depth is inside both, but so is almost every depth above it.
+
+\subsection{The quick test}
+Run with its own settings, \code{tests/run\_synthetic\_pipeline.py} does the same steps at
+degree 40 without noise in about a minute, and checks that the recovered field matches the
+true one:
+\begin{lstlisting}[language=bash]
+python tests/run_synthetic_pipeline.py
+...
+Recovered field inside the region: 0.00% relative error
+Test passed
+\end{lstlisting}
+Use it to check that the code runs after a change. At degree 40 the spectrum covers too
+few degrees to resolve a source depth, so its depth result is not meaningful. All of its
+settings are in one block at the top of the file, so it also works as a template for a new
+study.
+
+%=====================================================================
+\section{Using a cap as the spectrum region}\label{sec:cap}
+
+Any region in \code{settings.py} can be a spherical cap. A common setup keeps a box for
+the inversion and measures the spectrum in a cap inside it:
+\begin{lstlisting}
+INVERSION_REGION = {"name": "example_inversion", "box": [140, 220, -60, -30]}
+SPECTRUM_REGION = {"name": "example_cap", "cap": [14, 180, -45]}   # radius, lon, lat
+\end{lstlisting}
+Nothing else changes: steps 3 to 5 use the cap's tapers in place of the box's.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/cap_tapers.pdf}
+\caption{Left: the worked-example model ($J = 927$) with the 14$^\circ$ cap (small circle)
+inside the inversion region. Right: the three best tapers of the cap for
+$L_\text{tap} = 6$, with their concentration (share of their energy inside the cap); the
+circle is the cap.}
+\label{fig:captapers}
+\end{figure}
+
+\paragraph{How large a cap?} The number of well-concentrated tapers is about
+$(L_\text{tap}+1)^2$ times the area fraction of the region. For a 14$^\circ$ cap and
+$L_\text{tap} = 6$ that is $49 \times 0.0149 = 0.73$, so only the first taper is well
+concentrated: it keeps 0.52 of its energy inside the cap, and the next ones keep 0.10
+(Figure~\ref{fig:captapers}). That just passes the rule of Section~\ref{sec:start} (at least
+one taper above 0.5). A 12$^\circ$ cap would fail it at $L_\text{tap} = 6$ (0.42) and need
+$L_\text{tap} = 7$; \code{choose\_ltap} gives this directly. The local spectrum weights each
+taper by its concentration, so the poorly concentrated ones count little, but the estimate
+then rests on few tapers and its scatter is larger. A larger cap, or a larger
+$L_\text{tap}$, gives more useful tapers; a larger $L_\text{tap}$ also blurs the spectrum over
+more degrees and moves the fit range in by $L_\text{tap}$ at both ends.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/cap_spectrum.pdf}
+\caption{Local spectrum and chi-square map of the worked-example model ($J = 927$) in the
+14$^\circ$ cap. The true layer is at 40~km with 0.5$^\circ$ patches.}
+\label{fig:capspectrum}
+\end{figure}
+
+\paragraph{Result.} In the cap the fit puts the layer at 29.9~km with 0.96$^\circ$ patches
+(Figure~\ref{fig:capspectrum}; chi-square grid: 30.5~km, 0.95$^\circ$), close to the 31.4~km
+found in the box.
+
+\paragraph{A cap as the inversion region.} A cap can also be the inversion region; step 1
+then selects data within the cap's radius (plus \code{EXTEND} degrees for the subsampling
+counts). For a cap the Slepian functions are computed for a cap at the north pole, where the
+problem splits into one small block per order, and then rotated to the cap's center, so caps
+are fast even at high degree.
+
+%=====================================================================
+\section{Practical notes}
+
+\paragraph{Run time and memory.} At $L = 134$: Slepian functions 5 to 10 minutes (once, then
+cached); local spectrum about 2 seconds; chi-square map about 10 seconds; depth fit a few
+seconds. Step 1 dominates: every run fits every $J$, and each fit is repeated 11 times by
+the reweighting. Use part files to spread the runs out. \code{NITER = 0} gives plain least
+squares, which is much faster.
+
+\paragraph{Repeatable runs.} Set \code{SEED} in step 1 to get the same subsamples every time.
+
+\paragraph{Changing the degree.} Changing \code{LMAX} changes $J_0$, the round-off point,
+and the degrees that can be fit. Keep the upper end of \code{LRNG} at most $L - L_\text{tap}$, and check its lower end as in Section~\ref{sec:fitrange}.
+The Slepian functions are rebuilt automatically (the cache file name includes the degree).
+
+\paragraph{Spacecraft radius.} Step 1 uses the mean radius of the data inside the
+inversion region, rounded to a whole kilometer. The Slepian functions are built for that
+radius; the data keep their own altitudes in the fit.
+
+%=====================================================================
+\appendix
+\section{Conventions}\label{sec:conventions}
+
+\paragraph{Coefficients.} A model is a vector of potential coefficients $c_{\ell m}$ at the
+planet radius $R$. The potential at radius $r$ is
+$V = \sum c_{\ell m} (R/r)^{\ell+1} Y_{\ell m}$, with real spherical harmonics
+$Y_{\ell m}$ built from $\cos(m\phi)$ and $\sin(m\phi)$, without the Condon--Shortley phase,
+and normalized so that $\int Y_{\ell m}^2\, d\Omega = 1$ over the sphere. (pyshtools'
+``4$\pi$'' normalization uses $\int Y^2 = 4\pi$; \code{coef\_to\_cilm} converts.)
+The field returned by \code{gradient\_at\_points} and \code{field\_on\_grid} is
+$\nabla V$, in the units of the data.
+
+\paragraph{Order.} Degree by degree; inside each degree first $m = 0$, then the cosine and
+sine terms of $m = 1$, then of $m = 2$, and so on. \code{addmon(L)} returns the degree,
+order and cosine/sine flag of every entry.
+
+\paragraph{Angles.} Colatitude and longitude are in radians when passed to the
+evaluation functions; regions and settings use degrees.
+
+\section{Function reference}
+\begin{center}
+\small
+\begin{tabular}{p{0.36\textwidth}p{0.58\textwidth}}
+\toprule
+function & does \\
+\midrule
+\code{data.load\_data} & read the data file into named arrays \\
+\code{data.load\_models} & read a step 2 result \\
+\code{data.choose\_j}, \code{data.pick\_model} & choose $J$; find its column \\
+\code{data.transition\_j} & $J$ where the misfit curve turns from steep to gentle \\
+\code{regions.make\_region} & box or cap from a settings entry \\
+\code{slepian.vector\_slepian} & altitude-aware Slepian functions for the inversion \\
+\code{slepian.scalar\_slepian} & scalar Slepian functions (tapers) \\
+\code{inversion.local\_int\_field} & model from vector data for one $J$ \\
+\code{inversion.slepian\_design} & field of each Slepian function at the data \\
+\code{inversion.irls\_solve} & reweighted least squares \\
+\code{subsample.eq\_area\_subsample} & random equal-area subsample \\
+\code{harmonics.gradient\_at\_points} & model field at points \\
+\code{harmonics.field\_on\_grid} & model field on a longitude--latitude grid \\
+\code{spectrum.local\_spectrum} & multitaper local spectrum and its uncertainty \\
+\code{spectrum.wieczorek\_spectrum} & spectrum of a layer of magnetized patches \\
+\code{spectrum.coupling\_matrix} & taper blurring of a spectrum \\
+\code{spectrum.choose\_ltap} & smallest taper bandwidth with one taper above 50\% \\
+\code{depth.chisq\_grid} & chi-square over depth and patch size \\
+\code{depth.fit\_source\_depth} & best depth and patch size \\
+\code{depth.depth\_ranges} & depths within $\chi^2_\nu \le 1 + k\sigma_\chi$ \\
+\code{depth.chisq\_sigma} & $\sigma_\chi = \sqrt{2/\nu}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Citing this code}\label{sec:cite}
+If you use \code{slepmag}, please cite the MATLAB software it was converted from
+\citep{plattner2025software,plattner2023slepian}, the study it was used in
+\citep{kalski2025}, and the method papers \citep{plattner2017,plattner2024,wieczorek2018}.
+The repository's \code{CITATION.cff} file holds these in a form that GitHub and reference
+managers can read.
+
+\begin{thebibliography}{99}
+\bibitem[Box et~al.(1978)]{box1978} Box, G.~E., Hunter, W.~G., \& Hunter, J.~S. (1978).
+  \emph{Statistics for experimenters}. Wiley.
+\bibitem[Dahlen \& Simons(2008)]{dahlen2008} Dahlen, F.~A., \& Simons, F.~J. (2008).
+  Spectral estimation on a sphere in geophysics and cosmology.
+  \emph{Geophysical Journal International}, 174(3), 774--807.
+  \url{https://doi.org/10.1111/j.1365-246X.2008.03854.x}
+\bibitem[Gong \& Wieczorek(2021)]{gong2021} Gong, S., \& Wieczorek, M. (2021). Depth of
+  Martian magnetization from localized power spectrum analysis.
+  \emph{Journal of Geophysical Research: Planets}, 126(8), e2020JE006690.
+  \url{https://doi.org/10.1029/2020JE006690}
+\bibitem[Kalski et~al.(2025)]{kalski2025} Kalski, R., Plattner, A.~M., Johnson, C.~L., \&
+  Crane, K.~T. (2025). Crustal magnetization source depths north of the Caloris Basin,
+  Mercury. \emph{Geophysical Research Letters}, 52, e2024GL114444.
+  \url{https://doi.org/10.1029/2024GL114444}
+\bibitem[Plattner(2023)]{plattner2023slepian} Plattner, A.~M. (2023). Slepian: v1.2.0
+  [Software]. Zenodo. \url{https://doi.org/10.5281/zenodo.598177}
+\bibitem[Plattner(2025)]{plattner2025software} Plattner, A.~M. (2025).
+  MercuryNorthCalorisMag: v0.9.9 [Software]. Zenodo.
+  \url{https://doi.org/10.5281/zenodo.14521522}
+\bibitem[Plattner \& Johnson(2024)]{plattner2024} Plattner, A.~M., \& Johnson, C.~L. (2024).
+  Local spherical harmonic power spectra from local magnetic or gravity data.
+  \emph{Geophysical Journal International}, 236(3), 1668--1679.
+  \url{https://doi.org/10.1093/gji/ggad487}
+\bibitem[Plattner \& Simons(2017)]{plattner2017} Plattner, A.~M., \& Simons, F.~J. (2017).
+  Internal and external potential-field estimation from regional vector data at varying
+  satellite altitude. \emph{Geophysical Journal International}, 211, 207--238.
+  \url{https://doi.org/10.1093/gji/ggx244}
+\bibitem[Simons et~al.(2006)]{simons2006} Simons, F.~J., Dahlen, F.~A., \& Wieczorek, M.~A.
+  (2006). Spatiospectral concentration on a sphere. \emph{SIAM Review}, 48(3), 504--536.
+  \url{https://doi.org/10.1137/S0036144504445765}
+\bibitem[Voorhies et~al.(2002)]{voorhies2002} Voorhies, C.~V., Sabaka, T.~J., \& Purucker, M.
+  (2002). On magnetic spectra of Earth and Mars. \emph{Journal of Geophysical Research},
+  107(E6), 5034. \url{https://doi.org/10.1029/2001JE001534}
+\bibitem[Wieczorek(2018)]{wieczorek2018} Wieczorek, M.~A. (2018). Strength, depth, and
+  geometry of magnetic sources in the crust of the Moon from localized power spectrum
+  analysis. \emph{Journal of Geophysical Research: Planets}, 123(1), 291--316.
+  \url{https://doi.org/10.1002/2017JE005418}
+\bibitem[Wieczorek \& Simons(2005)]{wieczorek2005} Wieczorek, M.~A., \& Simons, F.~J. (2005).
+  Localized spectral analysis on the sphere. \emph{Geophysical Journal International},
+  162(3), 655--675. \url{https://doi.org/10.1111/j.1365-246X.2005.02687.x}
+\bibitem[Wieczorek \& Simons(2007)]{wieczorek2007} Wieczorek, M.~A., \& Simons, F.~J. (2007).
+  Minimum-variance multitaper spectral estimation on the sphere. \emph{Journal of Fourier
+  Analysis and Applications}, 13(6), 665--692. \url{https://doi.org/10.1007/s00041-006-6904-1}
+\end{thebibliography}
+
+\end{document}
