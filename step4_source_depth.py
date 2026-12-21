@@ -10,6 +10,11 @@ chi-square.
 Usage:
     python step4_source_depth.py
 
+Printed for each J (nothing is saved):
+    depth       best-fitting source depth below the surface [km]
+    patch size  best-fitting radius of the magnetized patches [deg]
+    chi-square  reduced chi-square of the fit [-]
+
 Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
 

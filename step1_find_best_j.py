@@ -12,6 +12,21 @@ parts with step 2.
 Usage:
     python step1_find_best_j.py
 
+Saved variables in results/parts/PART_NAME.npz (units in brackets):
+    sf        scale factors used to set J [-], [nJ]
+    J         number of Slepian functions in each model, [nJ]
+    errB      misfit to left-out data, all three components [nT], [nruns, nJ]
+    errBr     same, radial component only [nT], [nruns, nJ]
+    errBt     same, colatitudinal component only [nT], [nruns, nJ]
+    errBp     same, longitudinal component only [nT], [nruns, nJ]
+    coef_sum  sum over the runs of the model coefficients (unit-normalized
+              potential, ADDMON, at RPLANET) [nT km], [ncoef, nJ]
+    nruns     number of runs in this part
+    npts      target points kept per mesh triangle
+    rsat      mean spacecraft radius over the region [km]
+    lmax      maximum spherical-harmonic degree (LMAX)
+nJ = number of J values tried, nruns = number of runs, ncoef = (LMAX+1)^2.
+
 Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
 

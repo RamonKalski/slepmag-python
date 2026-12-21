@@ -11,6 +11,11 @@ Pick the figures to make in FIGURES:
 Usage:
     python step5_figures.py
 
+Saved figures (PNG and PDF):
+    data_coverage               spacecraft altitude [km] and radial field Br [nT]
+    <models>-select-J<J>        misfit [nT] against J, and maps of Br at the surface [nT]
+    <models>-spectrum-J<J>      local spectrum [nT^2], chi-square map, lowest chi-square per depth
+
 Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
 

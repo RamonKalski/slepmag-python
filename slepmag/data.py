@@ -3,6 +3,15 @@ data.py
 
 Loads data and saved models, and picks the number of Slepian functions J.
 
+Data from load_data (one value per measurement, units in brackets):
+    lon   longitude, 0 to 360 [deg]
+    lat   latitude [deg]
+    alt   altitude above the planet radius [km]
+    rad   radius from the planet's center, alt + rplanet [km]
+    Br    radial field [nT]
+    Bt    colatitudinal (southward) field [nT]
+    Bp    longitudinal (eastward) field [nT]
+
 Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
 

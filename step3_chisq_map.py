@@ -10,6 +10,21 @@ magnetized patches over a grid of source depths and patch sizes.
 Usage:
     python step3_chisq_map.py
 
+Saved variables in results/ChiSq-<models>-J<J>.npz (units in brackets):
+    csq            reduced chi-square for each source radius and patch size [-],
+                   [n depths, n patch sizes]
+    rsource        source radius = RPLANET - depth, deepest first [km]
+    patch_deg      patch radius [deg]
+    MTspec         local multitaper spectrum, degrees 0 to LMAX [nT^2]
+    sig            spread of the single-taper spectra, degrees 0 to LMAX [nT^2]
+    coef           the model used (unit-normalized potential coefficients,
+                   ADDMON, at RPLANET) [nT km]
+    J              number of Slepian functions in the model
+    Ltap           taper bandwidth (LTAP)
+    lrng           degrees used in the fit
+    min_per_depth  lowest chi-square at each source radius [-]
+    rplanet        planet radius [km]
+
 Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
 
