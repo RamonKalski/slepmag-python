@@ -1,9 +1,18 @@
-"""Step 4: best-fitting source depth for the mean models.
+"""
+step4_source_depth.py
+
+Step 4: finds the best-fitting source depth for the mean models.
 
 Fits the model of a layer of randomly magnetized patches to the local
 spectrum of each chosen model and prints the depth, patch size and reduced
 chi-square.
+
+Usage:
+    python step4_source_depth.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
 
 import settings as S
@@ -12,11 +21,19 @@ from slepmag.regions import make_region
 from slepmag.spectrum import local_spectrum
 from slepmag.depth import fit_source_depth
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 MODELS_FILE = os.path.join(S.RESULTS_DIR, "models.npz")
 J_CHOICES = [None]         # one fit per J (None = transition of the misfit curve)
 NTAP = None                # tapers (None = all)
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     S.check()

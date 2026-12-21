@@ -1,11 +1,19 @@
-"""Slepian functions for a region.
-
-scalar_slepian    classical scalar Slepian functions (tapers)
-vector_slepian    altitude-aware gradient-vector Slepian functions:
-                  potentials whose field at satellite
-                  altitude is best concentrated inside the region
 """
+slepian.py
+
+Slepian functions for a region.
+
+Functions:
+    scalar_slepian    classical scalar Slepian functions (tapers)
+    vector_slepian    altitude-aware gradient-vector Slepian functions:
+                      potentials whose field at satellite altitude is best
+                      concentrated inside the region
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
+"""
+
 import os
+
 import numpy as np
 from scipy.linalg import eigh
 
@@ -13,7 +21,7 @@ from .harmonics import n_coef
 
 
 def _solve_blocks(blocks, n, keep):
-    """Top eigenpairs of a block-diagonal kernel, merged and sorted."""
+    """Finds the top eigenpairs of a block-diagonal kernel, merged and sorted."""
     vals, vecs, cols = [], [], []
     for idx, K in blocks:
         nb = idx.size
@@ -29,7 +37,7 @@ def _solve_blocks(blocks, n, keep):
     allv = np.concatenate(vals)
     order = np.argsort(-allv)[:keep]
     G = np.zeros((n, order.size))
-    # Place each chosen eigenvector into the full coefficient vector
+    # place each chosen eigenvector into the full coefficient vector
     starts = np.cumsum([0] + [w.size for w in vals])
     for out_col, j in enumerate(order):
         b = np.searchsorted(starts, j, side="right") - 1
@@ -38,7 +46,7 @@ def _solve_blocks(blocks, n, keep):
 
 
 def scalar_slepian(region, lmax, jmax=None):
-    """Scalar Slepian functions (unit-normalized, ADDMON), best first.
+    """Computes scalar Slepian functions (unit-normalized, ADDMON), best first.
 
     Returns G [ncoef, J] and the concentration values V [J].
     """
@@ -51,7 +59,7 @@ def scalar_slepian(region, lmax, jmax=None):
 
 
 def vector_slepian(region, lmax, rnew, rold, jmax=None, cache_dir=None):
-    """Altitude-aware gradient-vector Slepian functions, best first.
+    """Computes altitude-aware gradient-vector Slepian functions, best first.
 
     region    Box or Cap
     lmax      maximum degree
@@ -68,7 +76,7 @@ def vector_slepian(region, lmax, rnew, rold, jmax=None, cache_dir=None):
     fname = None
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
-        # The shape is in the name, so changing a region's corners never reuses old functions
+        # the shape is in the name, so changing a region's corners never reuses old functions
         fname = os.path.join(cache_dir, "vecslep-{}-{}-L{}-r{:g}-{:g}.npz".format(
             region.name, region.shape_id, lmax, rnew, rold))
         if os.path.exists(fname):

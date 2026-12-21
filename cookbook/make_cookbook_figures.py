@@ -1,14 +1,24 @@
-"""Make every figure used in the cookbook (written to cookbook/figures).
+"""
+make_cookbook_figures.py
+
+Makes every figure used in the cookbook (written to cookbook/figures).
 
 All figures use the example study in tests/run_synthetic_pipeline.py
 (planet radius, regions), run here at degree 134 with measurement noise.
 The full run takes about half an hour; the Slepian functions are saved in
 cookbook/cache and reused.
+
+Usage:
+    python cookbook/make_cookbook_figures.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import glob
 import os
 import sys
 import shutil
+
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +35,11 @@ from slepmag.harmonics import n_coef                       # noqa: E402
 from slepmag.spectrum import wieczorek_spectrum, local_spectrum   # noqa: E402
 from slepmag.depth import fit_source_depth, chisq_grid     # noqa: E402
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 OUT_DIR = os.path.join(HERE, "figures")
 CACHE_DIR = os.path.join(HERE, "cache")
 WORK_DIR = os.path.join(HERE, "_worked_example")
@@ -45,6 +59,7 @@ PATCHES = np.round(np.arange(0.05, 2.0, 0.05), 2)
 
 
 def use_example_settings():
+    """Puts the example study into settings and step 5."""
     S.RPLANET = example.RPLANET
     S.INVERSION_REGION = example.INVERSION_REGION
     S.SPECTRUM_REGION = example.SPECTRUM_REGION
@@ -57,7 +72,7 @@ def use_example_settings():
 
 
 def worked_example():
-    """The whole workflow at degree 134 with noisy data; copies its figures."""
+    """Runs the whole workflow at degree 134 with noisy data; copies its figures."""
     example.LMAX = LMAX
     example.LRNG = LRNG
     example.NOISE = NOISE
@@ -65,7 +80,7 @@ def worked_example():
         setattr(example, key, value)
     if not REUSE:
         shutil.rmtree(WORK_DIR, ignore_errors=True)
-    # Old figures and chi-square files would be copied or reused by mistake
+    # old figures and chi-square files would be copied or reused by mistake
     shutil.rmtree(os.path.join(WORK_DIR, "figures"), ignore_errors=True)
     for f in glob.glob(os.path.join(WORK_DIR, "results", "ChiSq-*.npz")):
         os.remove(f)
@@ -80,7 +95,7 @@ def worked_example():
 
 
 def random_layer_field(seed):
-    """Random coefficients with the spectrum of the source layer."""
+    """Makes random coefficients with the spectrum of the source layer."""
     l = np.arange(LMAX + 1)
     S_l = wieczorek_spectrum(S.RPLANET - TRUE_DEPTH, TRUE_PATCH, S.RPLANET, LMAX)
     sd = np.sqrt(S_l / ((l + 1) * (2 * l + 1) ** 2))
@@ -88,7 +103,7 @@ def random_layer_field(seed):
 
 
 def chisq_for(coef, region):
-    """Chi-square map (as a step 3 file would hold it) for one model and region."""
+    """Computes the chi-square map (as a step 3 file would hold it) for one model and region."""
     spec, sig, _, _ = local_spectrum(coef, S.LTAP, region, S.RPLANET)
     rsource = S.RPLANET - DEPTHS[::-1]
     csq = chisq_grid(spec, sig, rsource, PATCHES, S.lrng(), S.LTAP, S.RPLANET, verbose=False)
@@ -96,7 +111,7 @@ def chisq_for(coef, region):
 
 
 def fig_slepian(rsat):
-    """Concentration values and example Slepian functions."""
+    """Plots concentration values and example Slepian functions."""
     import matplotlib.pyplot as plt
     region = make_region(S.INVERSION_REGION)
     H, V = vector_slepian(region, LMAX, rsat, S.RPLANET, jmax=2500, cache_dir=CACHE_DIR)
@@ -125,14 +140,14 @@ def fig_slepian(rsat):
 
 
 def fig_cap(models):
-    """Cap as the spectrum region: tapers, and the spectrum and chi-square map."""
+    """Plots a cap used as the spectrum region: tapers, and the spectrum and chi-square map."""
     import matplotlib.pyplot as plt
     cap = make_region(CAP_REGION)
     k, J = pick_model(models, choose_j(models))
     coef = models["meancoefs"][:, k]
     G, V = scalar_slepian(cap, S.LTAP)
 
-    # Model with the cap, and the first three tapers
+    # model with the cap, and the first three tapers
     old = S.SPECTRUM_REGION
     S.SPECTRUM_REGION = CAP_REGION
     fig, axs = plt.subplots(1, 4, figsize=(7.2, 2.3))
@@ -158,7 +173,7 @@ def fig_cap(models):
 
 
 def fig_fit_range(models):
-    """Share of the true local power that the models recover, by degree."""
+    """Plots the share of the true local power that the models recover, by degree."""
     import matplotlib.pyplot as plt
     true = np.load(os.path.join(WORK_DIR, "true_coef.npy"))
     region = make_region(S.SPECTRUM_REGION)
@@ -187,7 +202,7 @@ def fig_fit_range(models):
 
 
 def fig_depth_example():
-    """Spectrum and chi-square map of one random field with a known depth."""
+    """Plots the spectrum and chi-square map of one random field with a known depth."""
     coef = random_layer_field(0)
     c = chisq_for(coef, make_region(S.SPECTRUM_REGION))
     s5.plot_spectrum(coef, c, "Random field from a layer at {:.0f} km".format(TRUE_DEPTH),
@@ -197,7 +212,7 @@ def fig_depth_example():
 
 
 def fig_depth_recovery():
-    """Depth estimates from many random fields with a known source depth."""
+    """Plots depth estimates from many random fields with a known source depth."""
     import matplotlib.pyplot as plt
     region = make_region(S.SPECTRUM_REGION)
     est = []
@@ -222,6 +237,10 @@ def fig_depth_recovery():
     return est
 
 
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     models = worked_example()
@@ -242,7 +261,6 @@ def main():
     for f in os.listdir(OUT_DIR):
         if f.endswith(".png"):
             os.remove(os.path.join(OUT_DIR, f))
-
 
 
 if __name__ == "__main__":

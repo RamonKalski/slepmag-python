@@ -1,14 +1,20 @@
-"""Study regions: a longitude/latitude box or a spherical cap.
+"""
+regions.py
+
+Study regions: a longitude/latitude box or a spherical cap.
 
 Both shapes are handled the same way. Each region is described in its own
 "frame", where it is a latitude band times a longitude interval centered on
 longitude 0:
-- Box: the frame is the box shifted so its center longitude is 0.
-- Cap: the frame puts the cap center at the north pole (full circle in
-  longitude, latitude from 90 - radius to 90).
+    Box: the frame is the box shifted so its center longitude is 0.
+    Cap: the frame puts the cap center at the north pole (full circle in
+        longitude, latitude from 90 - radius to 90).
 Kernels and Slepian functions are computed in the frame, where they split
 into smaller independent blocks, and then moved to geographic coordinates.
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import numpy as np
 import pyshtools as pysh
 
@@ -30,17 +36,17 @@ class Box:
         self.center_lon = (self.lon_w + self.width / 2.0) % 360.0
         self.shape_id = "box_{:g}_{:g}_{:g}_{:g}".format(lon_w, lon_e, lat_s, lat_n)
         self.name = name or self.shape_id
-        # Frame description
+        # frame description
         self.half_width = np.radians(self.width / 2.0)
         self.frame_lat = (self.lat_s, self.lat_n)
 
     def area_fraction(self):
-        """Area of the region divided by the area of the sphere."""
+        """Returns the area of the region divided by the area of the sphere."""
         return (np.radians(self.width) * (np.sin(np.radians(self.lat_n))
                 - np.sin(np.radians(self.lat_s)))) / (4 * np.pi)
 
     def contains(self, lon, lat, extend=0.0):
-        """True for points inside the box (optionally widened by extend degrees)."""
+        """Returns True for points inside the box (optionally widened by extend degrees)."""
         lon = np.asarray(lon, dtype=float)
         lat = np.asarray(lat, dtype=float)
         dlon = (lon - (self.lon_w - extend)) % 360.0
@@ -48,7 +54,7 @@ class Box:
             & (lat <= self.lat_n + extend)
 
     def outline(self, n=100):
-        """Closed outline [lon, lat] for plotting, n points per edge."""
+        """Returns a closed outline [lon, lat] for plotting, n points per edge."""
         lon = self.lon_w + np.linspace(0, self.width, n)
         lat = np.linspace(self.lat_s, self.lat_n, n)
         west, east = np.full(n, self.lon_w), np.full(n, self.lon_w + self.width)
@@ -62,7 +68,7 @@ class Box:
         return pts
 
     def coef_to_geo(self, coef):
-        """Move coefficients (columns) from the frame to geography."""
+        """Moves coefficients (columns) from the frame to geography."""
         return shift_longitude(coef, self.center_lon)
 
 
@@ -83,23 +89,26 @@ class Cap:
         self.frame_lat = (90.0 - self.radius, 90.0)
 
     def area_fraction(self):
+        """Returns the area of the cap divided by the area of the sphere."""
         return (1 - np.cos(np.radians(self.radius))) / 2.0
 
     def contains(self, lon, lat, extend=0.0):
+        """Returns True for points inside the cap (optionally widened by extend degrees)."""
         return angular_distance(lon, lat, self.center_lon, self.center_lat) \
             <= self.radius + extend
 
     def outline(self, n=181):
+        """Returns a closed outline [lon, lat] for plotting, with n points."""
         az = np.linspace(0, 2 * np.pi, n)
         lat_f = np.full(n, 90.0 - self.radius)
         return np.column_stack(self.to_geo(np.degrees(az), lat_f))
 
     def to_geo(self, lon_f, lat_f):
-        """Frame (cap center at the pole) to geographic lon/lat [degrees]."""
+        """Turns frame positions (cap center at the pole) into geographic lon/lat [degrees]."""
         x, y, z = _xyz(lon_f, lat_f)
         b = np.radians(90.0 - self.center_lat)
         a = np.radians(self.center_lon)
-        # Tilt the pole down to the cap center colatitude, then turn east
+        # tilt the pole down to the cap center colatitude, then turn east
         x1 = x * np.cos(b) + z * np.sin(b)
         z1 = -x * np.sin(b) + z * np.cos(b)
         x2 = x1 * np.cos(a) - y * np.sin(a)
@@ -107,12 +116,12 @@ class Cap:
         return _lonlat(x2, y2, z1)
 
     def coef_to_geo(self, coef):
-        """Rotate coefficients (columns) from the pole frame to the cap center."""
+        """Rotates coefficients (columns) from the pole frame to the cap center."""
         return rotate_coef(coef, self.center_lon, self.center_lat)
 
 
 def make_region(spec):
-    """Build a region from a settings entry.
+    """Builds a region from a settings entry.
 
     spec is either {"box": [lon_w, lon_e, lat_s, lat_n]} or
     {"cap": [radius, center_lon, center_lat]}, with an optional "name".
@@ -130,7 +139,7 @@ def make_region(spec):
 # ---------------------------------------------------------------------------
 
 def _lon_integrals(half_width, m, n):
-    """Integrals over longitude -h..h of products of cos/sin and derivatives.
+    """Computes integrals over longitude -h..h of products of cos/sin and derivatives.
 
     Returns (cc, ss, dcc, dss): cos*cos, sin*sin and the same for the
     longitude derivatives. cos*sin integrals are zero on a symmetric interval.
@@ -138,6 +147,7 @@ def _lon_integrals(half_width, m, n):
     h = half_width
 
     def S(k):
+        """Integral of cos(k*lon) over -h..h."""
         k = np.asarray(k, dtype=float)
         out = np.full(k.shape, 2 * h)
         nz = k != 0
@@ -154,7 +164,7 @@ def _lon_integrals(half_width, m, n):
 
 
 def frame_kernel_blocks(region, lmax, kind="scalar", rnew=None, rold=None, nlat=None):
-    """Localization kernel in the region frame, split into independent blocks.
+    """Builds the localization kernel in the region frame, split into independent blocks.
 
     kind "scalar": K_ij = integral over the region of Y_i Y_j (unit normalized).
     kind "vector": K_ij = integral over the region of grad V_i . grad V_j at
@@ -181,8 +191,9 @@ def frame_kernel_blocks(region, lmax, kind="scalar", rnew=None, rold=None, nlat=
         R = (ls + 1)[:, None, None] * P      # radial part
     full_circle = np.isclose(region.half_width, np.pi)
 
-    # Latitude matrices for each pair of orders, built lazily
+    # latitude matrices for each pair of orders, built lazily
     def lat_parts(mi, mj):
+        """Latitude integrals for one pair of orders."""
         Li = ls[mi:]
         Lj = ls[mj:]
         Pi, Pj = P[mi:, mi], P[mj:, mj]
@@ -237,7 +248,7 @@ def frame_kernel_blocks(region, lmax, kind="scalar", rnew=None, rold=None, nlat=
 # ---------------------------------------------------------------------------
 
 def shift_longitude(coef, dlon):
-    """Coefficients of f(lon - dlon) given coefficients of f(lon) (ADDMON)."""
+    """Returns coefficients of f(lon - dlon) given coefficients of f(lon) (ADDMON)."""
     coef = np.asarray(coef, dtype=float)
     single = coef.ndim == 1
     C = coef[:, None] if single else coef.copy()
@@ -254,7 +265,7 @@ def shift_longitude(coef, dlon):
 
 
 def rotate_coef(coef, center_lon, center_lat):
-    """Rotate coefficients so the north pole moves to (center_lon, center_lat)."""
+    """Rotates coefficients so the north pole moves to (center_lon, center_lat)."""
     from .harmonics import coef_to_cilm, cilm_to_coef
     coef = np.asarray(coef, dtype=float)
     single = coef.ndim == 1
@@ -276,19 +287,21 @@ def rotate_coef(coef, center_lon, center_lat):
 # ---------------------------------------------------------------------------
 
 def _xyz(lon, lat):
+    """Turns lon, lat [degrees] into x, y, z on the unit sphere."""
     lon = np.radians(np.asarray(lon, dtype=float))
     lat = np.radians(np.asarray(lat, dtype=float))
     return np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)
 
 
 def _lonlat(x, y, z):
+    """Turns x, y, z on the unit sphere into lon, lat [degrees]."""
     lon = np.degrees(np.arctan2(y, x)) % 360.0
     lat = np.degrees(np.arcsin(np.clip(z, -1, 1)))
     return lon, lat
 
 
 def angular_distance(lon1, lat1, lon2, lat2):
-    """Great-circle distance in degrees."""
+    """Returns the great-circle distance in degrees."""
     x1, y1, z1 = _xyz(lon1, lat1)
     x2, y2, z2 = _xyz(lon2, lat2)
     d = np.clip(x1 * x2 + y1 * y2 + z1 * z2, -1, 1)

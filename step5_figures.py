@@ -1,11 +1,21 @@
-"""Step 5: figures (PNG and PDF in settings.FIG_DIR).
+"""
+step5_figures.py
+
+Step 5: makes figures (PNG and PDF in settings.FIG_DIR).
 
 Pick the figures to make in FIGURES:
-  "data"      spacecraft altitude and radial field of the data near the region
-  "select_j"  misfit to left-out data against J, with maps of the models
-  "spectrum"  local spectrum with the fitted source model, and the chi-square map
+    "data"      spacecraft altitude and radial field of the data near the region
+    "select_j"  misfit to left-out data against J, with maps of the models
+    "spectrum"  local spectrum with the fitted source model, and the chi-square map
+
+Usage:
+    python step5_figures.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
+
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -21,7 +31,11 @@ from slepmag.spectrum import local_spectrum, coupling_matrix, \
     wieczorek_spectrum, best_amplitude                             # noqa: E402
 from slepmag.depth import fit_source_depth, min_chisq_per_depth, chisq_sigma    # noqa: E402
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 FIGURES = ["select_j", "spectrum"]
 MODELS_FILE = os.path.join(S.RESULTS_DIR, "models.npz")
 CHISQ_FILE = None              # None = the step 3 file for MODELS_FILE and MODEL_J
@@ -35,7 +49,7 @@ ROUNDOFF_SF = None             # shade J above this SF (see the cookbook); None 
 DATA_SKIP = 10                 # plot every n-th data point
 TITLE_TAG = ""                 # added to every title, e.g. " (synthetic data)"
 
-# Colors (validated categorical slots; text stays in ink colors)
+# colors (validated categorical slots; text stays in ink colors)
 INK = "#191919"
 INK2 = "#666666"
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -53,7 +67,7 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": INK2, "axes.labelcolor": 
 # ---------------------------------------------------------------------------
 
 def map_frame():
-    """Map center and reach, from the settings or from the inversion region."""
+    """Returns the map center and reach, from the settings or from the inversion region."""
     region = make_region(S.INVERSION_REGION)
     if MAP_CENTER is not None:
         center = MAP_CENTER
@@ -70,6 +84,7 @@ def map_frame():
 
 
 def project(lon, lat, center):
+    """Turns lon, lat into x, y in the map plane."""
     l0, p0 = np.radians(center)
     lon, lat = np.radians(lon), np.radians(lat)
     with np.errstate(divide="ignore", invalid="ignore"):   # the antipode has no position
@@ -80,6 +95,7 @@ def project(lon, lat, center):
 
 
 def unproject(x, y, center):
+    """Turns x, y in the map plane back into lon, lat."""
     l0, p0 = np.radians(center)
     rho = np.maximum(np.hypot(x, y), 1e-12)
     c = 2 * np.arcsin(np.clip(rho / 2, -1, 1))
@@ -89,7 +105,7 @@ def unproject(x, y, center):
 
 
 def map_axes(ax, center, reach, outlines=True):
-    """Graticule, region outlines and marker circles."""
+    """Draws the graticule, region outlines and marker circles."""
     lo = np.linspace(0, 360, 361)
     for lat in range(-75, 90, 15):
         x, y = project(lo, np.full_like(lo, lat), center)
@@ -113,7 +129,7 @@ def map_axes(ax, center, reach, outlines=True):
 
 def field_map(ax, coef, title, radius, vmax=None, frame=None, outlines=True,
               npix=300, res=0.1):
-    """Radial field at the given radius, drawn on a regular grid in the map plane."""
+    """Draws the radial field at the given radius, drawn on a regular grid in the map plane."""
     center, reach = frame or map_frame()
     lon = np.arange(0, 360 + res / 2, res)
     lat = np.arange(-90, 90 + res / 2, res)
@@ -131,6 +147,7 @@ def field_map(ax, coef, title, radius, vmax=None, frame=None, outlines=True,
 
 
 def save(fig, name):
+    """Saves a figure as PNG and PDF in settings.FIG_DIR."""
     os.makedirs(S.FIG_DIR, exist_ok=True)
     for ext in ("png", "pdf"):
         fig.savefig(os.path.join(S.FIG_DIR, "{}.{}".format(name, ext)), dpi=200,
@@ -144,6 +161,7 @@ def save(fig, name):
 # ---------------------------------------------------------------------------
 
 def fig_data():
+    """Maps spacecraft altitude and radial field of the data near the region."""
     d = load_data(S.DATA_FILE, S.DATA_COLUMNS, S.RPLANET, S.DATA_VARIABLE)
     s = slice(None, None, DATA_SKIP)
     center, reach = map_frame()
@@ -164,6 +182,7 @@ def fig_data():
 
 
 def fig_select_j(models, base):
+    """Plots the misfit to left-out data against J, with maps of the models."""
     k, J = pick_model(models, choose_j(models, MODEL_J))
     err = np.atleast_2d(models["errB"])
     fig = plt.figure(figsize=(7.2, 6.4))
@@ -212,7 +231,7 @@ def fig_select_j(models, base):
 
 
 def plot_spectrum(coef, c, title, name):
-    """Local spectrum with fitted source models, and the chi-square map c (step 3 file)."""
+    """Plots the local spectrum with fitted source models, and the chi-square map c (step 3 file)."""
     lrng = S.lrng()
     region = make_region(S.SPECTRUM_REGION)
     spec, sig, _, _ = local_spectrum(coef, S.LTAP, region, S.RPLANET)
@@ -247,7 +266,7 @@ def plot_spectrum(coef, c, title, name):
                        norm=LogNorm(vmin=np.nanmin(c["csq"]),
                                     vmax=np.nanpercentile(c["csq"], 90)), rasterized=True)
     i, j = np.unravel_index(np.nanargmin(c["csq"]), c["csq"].shape)
-    # Solid contour: chi-square 1; dashed: 1 + 1, 2, 3 standard deviations
+    # solid contour: chi-square 1; dashed: 1 + 1, 2, 3 standard deviations
     sigma = chisq_sigma(lrng)
     for k, dash in ((0, "-"), (1, "--"), (2, "--"), (3, "--")):
         level = 1 + k * sigma
@@ -277,11 +296,16 @@ def plot_spectrum(coef, c, title, name):
 
 
 def fig_spectrum(models, base):
+    """Plots the local spectrum and chi-square map of the chosen model."""
     k, J = pick_model(models, choose_j(models, MODEL_J))
     path = CHISQ_FILE or os.path.join(S.RESULTS_DIR, "ChiSq-{}-J{}.npz".format(base, J))
     plot_spectrum(models["meancoefs"][:, k], np.load(path),
                   "Local spectrum, J = {}".format(J), "{}-spectrum-J{}".format(base, J))
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     S.check()

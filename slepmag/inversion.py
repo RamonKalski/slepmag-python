@@ -1,16 +1,23 @@
-"""Regional inversion of vector satellite data with Slepian functions.
-
-slepian_design    field of each Slepian function at the data points
-irls_solve        least squares with iterative reweighting
-local_int_field   inversion of vector data for one J
 """
+inversion.py
+
+Regional inversion of vector satellite data with Slepian functions.
+
+Functions:
+    slepian_design    field of each Slepian function at the data points
+    irls_solve        least squares with iterative reweighting
+    local_int_field   inversion of vector data for one J
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
+"""
+
 import numpy as np
 
 from .harmonics import design_rows, addmon, lmax_of
 
 
 def slepian_design(H, theta, phi, rad, rplanet, chunk=None):
-    """Field of every Slepian function (columns of H) at the data points.
+    """Computes the field of every Slepian function (columns of H) at the data points.
 
     Returns F with shape [3*npoints, J]: radial rows first, then
     colatitudinal, then longitudinal.
@@ -29,7 +36,7 @@ def slepian_design(H, theta, phi, rad, rplanet, chunk=None):
 
 
 def irls_solve(F, d, niter=10):
-    """Least squares fit of d by F, with iteratively reweighted residuals.
+    """Fits d by F with least squares and iteratively reweighted residuals.
 
     An ordinary least squares start, then niter passes where each datum is weighted by
     1/|residual| (residuals below 1e-4 times the median |datum| are raised to
@@ -50,7 +57,7 @@ def irls_solve(F, d, niter=10):
 
 
 def local_int_field(data, rad, theta, phi, H, J, rplanet, niter=10, F=None):
-    """Internal-field model from vector data using the best J Slepian functions.
+    """Builds an internal-field model from vector data using the best J Slepian functions.
 
     data     [Br, Btheta, Bphi] stacked into one vector (or a list of three)
     rad      radius of each data point [km]

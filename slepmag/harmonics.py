@@ -1,26 +1,32 @@
-"""Spherical harmonic helpers.
+"""
+harmonics.py
+
+Spherical harmonic helpers.
 
 Conventions:
-- Real harmonics cos(m*lon) and sin(m*lon), no Condon-Shortley phase.
-- "unit" normalization: integral of Y^2 over the sphere is 1.
-- "4pi" normalization: integral of Y^2 over the sphere is 4*pi.
-  A unit coefficient equals a 4pi coefficient times sqrt(4*pi).
-- ADDMON ordering of a coefficient vector: degree by degree, and inside
-  each degree m=0, then (m=1 cos, m=1 sin), (m=2 cos, m=2 sin), ...
-- Potential coefficients are given at the planet radius rplanet. The
-  potential at radius r is V = sum c_lm (rplanet/r)^(l+1) Y_lm.
+    Real harmonics cos(m*lon) and sin(m*lon), no Condon-Shortley phase.
+    "unit" normalization: integral of Y^2 over the sphere is 1.
+    "4pi" normalization: integral of Y^2 over the sphere is 4*pi.
+        A unit coefficient equals a 4pi coefficient times sqrt(4*pi).
+    ADDMON ordering of a coefficient vector: degree by degree, and inside
+        each degree m=0, then (m=1 cos, m=1 sin), (m=2 cos, m=2 sin), ...
+    Potential coefficients are given at the planet radius rplanet. The
+        potential at radius r is V = sum c_lm (rplanet/r)^(l+1) Y_lm.
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import numpy as np
 import pyshtools as pysh
 
 
 def n_coef(lmax):
-    """Number of coefficients up to and including degree lmax."""
+    """Returns the number of coefficients up to and including degree lmax."""
     return (lmax + 1) ** 2
 
 
 def lmax_of(coef):
-    """Maximum degree of a coefficient vector (or of the rows of a matrix)."""
+    """Returns the maximum degree of a coefficient vector (or of the rows of a matrix)."""
     n = np.shape(coef)[0]
     lmax = int(round(np.sqrt(n))) - 1
     if (lmax + 1) ** 2 != n:
@@ -29,7 +35,7 @@ def lmax_of(coef):
 
 
 def addmon(lmax):
-    """Degree, order and cos/sin flag (0 cos, 1 sin) for each ADDMON entry."""
+    """Returns the degree, order and cos/sin flag (0 cos, 1 sin) for each ADDMON entry."""
     ls, ms, cs = [], [], []
     for l in range(lmax + 1):
         ls.append(l)
@@ -43,7 +49,7 @@ def addmon(lmax):
 
 
 def coef_to_cilm(coef, unit=True):
-    """ADDMON vector to a pyshtools cilm array (4pi normalized)."""
+    """Turns an ADDMON vector into a pyshtools cilm array (4pi normalized)."""
     lmax = lmax_of(coef)
     l, m, c = addmon(lmax)
     cilm = np.zeros((2, lmax + 1, lmax + 1))
@@ -54,7 +60,7 @@ def coef_to_cilm(coef, unit=True):
 
 
 def cilm_to_coef(cilm, lmax=None, unit=True):
-    """pyshtools cilm array (4pi normalized) to an ADDMON vector."""
+    """Turns a pyshtools cilm array (4pi normalized) into an ADDMON vector."""
     if lmax is None:
         lmax = cilm.shape[1] - 1
     l, m, c = addmon(lmax)
@@ -65,7 +71,7 @@ def cilm_to_coef(cilm, lmax=None, unit=True):
 
 
 def degree_sums(values, lmax):
-    """Sum an ADDMON-ordered vector over each degree."""
+    """Sums an ADDMON-ordered vector over each degree."""
     l, _, _ = addmon(lmax)
     return np.bincount(l, weights=values, minlength=lmax + 1)
 
@@ -75,7 +81,7 @@ def degree_sums(values, lmax):
 # ---------------------------------------------------------------------------
 
 def legendre_4pi(lmax, x):
-    """4pi-normalized associated Legendre functions and their theta derivatives.
+    """Computes 4pi-normalized associated Legendre functions and their theta derivatives.
 
     x is cos(colatitude), any shape (flattened). Returns P and dP, both with
     shape [l, m, k], where dP is the derivative with respect to colatitude.
@@ -96,7 +102,7 @@ def legendre_4pi(lmax, x):
                         / ((l - m) * (l + m) * (2.0 * l - 3)))
             P[l, m] = a * x * P[l - 1, m] - b * P[l - 2, m]
 
-    # Derivative with respect to colatitude, from neighboring orders
+    # derivative with respect to colatitude, from neighboring orders
     dP = np.zeros((lmax + 1, lmax + 1, x.size))
     for l in range(1, lmax + 1):
         # m = 0
@@ -111,7 +117,7 @@ def legendre_4pi(lmax, x):
 
 
 def gradient_at_points(coef, theta, phi, rad, rplanet):
-    """Gradient of the potential at points.
+    """Computes the gradient of the potential at points.
 
     coef     unit-normalized potential coefficients (ADDMON), vector or
              matrix with one model per column
@@ -143,14 +149,14 @@ def gradient_at_points(coef, theta, phi, rad, rplanet):
 
 
 def design_rows(theta, phi, rad, rplanet, lmax, idx=None):
-    """Matrix mapping unit potential coefficients to the 3 field components.
+    """Builds the matrix mapping unit potential coefficients to the 3 field components.
 
     Returns array [3, npoints, ncoef] (radial, colatitudinal, longitudinal).
     """
     if idx is None:
         idx = addmon(lmax)
     l, m, c = idx
-    # Keep points a hair off the poles, where the longitudinal part is 0/0
+    # keep points a hair off the poles, where the longitudinal part is 0/0
     theta = np.clip(theta, 1e-9, np.pi - 1e-9)
     P, dP = legendre_4pi(lmax, np.cos(theta))
     norm = 1.0 / np.sqrt(4 * np.pi)
@@ -170,7 +176,7 @@ def design_rows(theta, phi, rad, rplanet, lmax, idx=None):
 
 
 def field_on_grid(coef, lon, lat, radius, rplanet, components=(1, 2, 3)):
-    """Gradient of the potential on a regular grid.
+    """Computes the gradient of the potential on a regular grid.
 
     coef        unit-normalized potential coefficients (ADDMON) at rplanet
     lon, lat    1-D grid vectors [degrees]
@@ -186,7 +192,7 @@ def field_on_grid(coef, lon, lat, radius, rplanet, components=(1, 2, 3)):
     phi = np.radians(np.asarray(lon, dtype=float))
     P, dP = legendre_4pi(lmax, np.cos(theta))
     rf = (rplanet / radius) ** (np.arange(lmax + 1) + 2) / rplanet / np.sqrt(4 * np.pi)
-    # Sum over degree for each order: cos and sin parts at every latitude
+    # sum over degree for each order: cos and sin parts at every latitude
     a = np.zeros((lmax + 1, 2, theta.size))     # radial weights
     b = np.zeros((lmax + 1, 2, theta.size))     # theta derivative
     g = np.zeros((lmax + 1, 2, theta.size))     # plain Legendre (for longitude)
@@ -224,13 +230,13 @@ class GLQGrid:
         self.lon = lon
 
     def synth(self, coef, unit=True):
-        """ADDMON coefficients to grid values [lat, lon]."""
+        """Turns ADDMON coefficients into grid values [lat, lon]."""
         cilm = coef_to_cilm(coef, unit=unit)
         return pysh.expand.MakeGridGLQ(cilm, self.zero, lmax=self.lgrid,
                                        norm=1, csphase=1, extend=False)
 
     def analyze(self, grid, lmax, unit=True):
-        """Grid values [lat, lon] to ADDMON coefficients up to lmax."""
+        """Turns grid values [lat, lon] into ADDMON coefficients up to lmax."""
         cilm = pysh.expand.SHExpandGLQ(grid, self.w, self.zero, norm=1,
                                        csphase=1, lmax_calc=lmax)
         return cilm_to_coef(cilm, lmax, unit=unit)

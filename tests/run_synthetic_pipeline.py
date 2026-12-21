@@ -1,15 +1,23 @@
-"""Run all five steps on synthetic data, at a low degree so it is quick.
+"""
+run_synthetic_pipeline.py
+
+Runs all five steps on synthetic data, at a low degree so it is quick.
 
 A random field model is made from a magnetized layer at a known depth,
 evaluated at random spacecraft positions, and saved as a .csv data file.
 The steps then run from that file into a work folder. At the end the
 recovered model is compared with the true one inside the region.
 
-Usage: python tests/run_synthetic_pipeline.py
+Usage:
+    python tests/run_synthetic_pipeline.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
 import sys
 import tempfile
+
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +34,11 @@ from slepmag.regions import make_region                  # noqa: E402
 from slepmag.spectrum import wieczorek_spectrum          # noqa: E402
 from slepmag.data import choose_j                       # noqa: E402
 
+
+# ---------------------------------------------------------------------------
 # Settings for the example study
+# ---------------------------------------------------------------------------
+
 RPLANET = 3389.5           # planet radius [km] (Mars-sized)
 INVERSION_REGION = {"name": "example_inversion", "box": [140, 220, -60, -30]}
 SPECTRUM_REGION = {"name": "example_spectrum", "box": [150, 210, -55, -35]}
@@ -45,8 +57,12 @@ FIELD_SIZE = 20.0          # typical radial field at 100 km altitude [nT]
 SEED = 3
 
 
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
 def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=False):
-    """Run the example. reuse=True keeps the data and step 1-2 results already in workdir."""
+    """Runs the example. reuse=True keeps the data and step 1-2 results already in workdir."""
     rng = np.random.default_rng(SEED)
     work = workdir or tempfile.mkdtemp(prefix="slepmag_test_")
     os.makedirs(work, exist_ok=True)
@@ -70,13 +86,13 @@ def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=Fals
         true = np.load(true_file)
         lon, lat, alt = np.loadtxt(S.DATA_FILE, delimiter=",", usecols=(0, 1, 2), unpack=True)
     else:
-        # True model: random coefficients with the spectrum of the magnetized layer
+        # true model: random coefficients with the spectrum of the magnetized layer
         l = np.arange(LMAX + 1)
         S_l = wieczorek_spectrum(RPLANET - TRUE_DEPTH, TRUE_PATCH, RPLANET, LMAX)
         sd = np.sqrt(S_l / ((l + 1) * (2 * l + 1) ** 2))
         true = rng.standard_normal(n_coef(LMAX)) * sd[np.repeat(l, 2 * l + 1)]
 
-        # Random points and the field there, saved in the default column order
+        # random points and the field there, saved in the default column order
         lon = rng.uniform(AREA[0], AREA[1], NPOINTS)
         lat = np.degrees(np.arcsin(rng.uniform(np.sin(np.radians(AREA[2])),
                                                np.sin(np.radians(AREA[3])), NPOINTS)))
@@ -89,7 +105,7 @@ def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=Fals
         np.savetxt(S.DATA_FILE, np.column_stack([lon, lat, alt, B[0], B[1], B[2]]),
                    delimiter=",", fmt="%.6f", header="lon,lat,alt,Br,Bt,Bp")
 
-        # Steps 1 and 2
+        # steps 1 and 2
         s1.PART_NAME = "part1"
         s1.NRUNS = NRUNS
         s1.NPTS = NPTS
@@ -101,7 +117,7 @@ def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=Fals
         s2.main()
         np.save(true_file, true)
 
-    # Steps 3 to 5
+    # steps 3 to 5
     m = np.load(models_file)
     s3.MODELS_FILE = models_file
     s3.J_CHOICE = None
@@ -113,7 +129,7 @@ def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=Fals
     s4.main()
     s5.MODELS_FILE = models_file
     s5.MODEL_J = None
-    # Map the chosen model next to the one with the lowest misfit (or the
+    # map the chosen model next to the one with the lowest misfit (or the
     # largest J, if those are the same model)
     best = choose_j(m)
     lowest = choose_j(m, rule="min")
@@ -122,7 +138,7 @@ def main(workdir=None, title_tag=" (synthetic data)", cache_dir=None, reuse=Fals
     s5.TITLE_TAG = title_tag
     s5.main()
 
-    # Compare the lowest-misfit model with the truth inside the region
+    # compare the lowest-misfit model with the truth inside the region
     J = choose_j(m, rule="min")
     est = m["meancoefs"][:, list(m["J"]).index(J)]
     inside = make_region(INVERSION_REGION).contains(lon, lat)

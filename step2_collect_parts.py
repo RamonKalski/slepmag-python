@@ -1,18 +1,36 @@
-"""Step 2: merge step 1 part files into one result.
+"""
+step2_collect_parts.py
+
+Step 2: merges the step 1 part files into one result.
 
 The mean model for each J is the sum of all models divided by the total
 number of runs, so parts with different numbers of runs are weighted
 correctly.
+
+Usage:
+    python step2_collect_parts.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
+
 import numpy as np
 
 import settings as S
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 PART_NAMES = ["part1"]     # files in settings.PARTS_DIR
 SAVE_NAME = "models"
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     parts = [np.load(os.path.join(S.PARTS_DIR, n + ".npz")) for n in PART_NAMES]

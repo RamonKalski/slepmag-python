@@ -1,12 +1,19 @@
-"""Local power spectra and the magnetization source model.
-
-local_spectrum      multitaper local spectrum of the field
-coupling_matrix     multitaper coupling matrix
-wieczorek_spectrum  spectrum of a layer of randomly magnetized patches at a depth
-best_amplitude      weighted best-fit scale factor
-reduced_chisq       reduced chi-square misfit
-choose_ltap         smallest taper bandwidth with one well-concentrated taper
 """
+spectrum.py
+
+Local power spectra and the magnetization source model.
+
+Functions:
+    local_spectrum      multitaper local spectrum of the field
+    coupling_matrix     multitaper coupling matrix
+    wieczorek_spectrum  spectrum of a layer of randomly magnetized patches at a depth
+    best_amplitude      weighted best-fit scale factor
+    reduced_chisq       reduced chi-square misfit
+    choose_ltap         smallest taper bandwidth with one well-concentrated taper
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
+"""
+
 from functools import lru_cache
 
 import numpy as np
@@ -17,7 +24,7 @@ from .slepian import scalar_slepian
 
 
 def local_spectrum(coef, ltap, region, rplanet, ntap=None):
-    """Multitaper estimate of the field spectrum inside a region.
+    """Makes a multitaper estimate of the field spectrum inside a region.
 
     coef     unit-normalized potential coefficients (ADDMON) at rplanet
     ltap     taper bandwidth
@@ -40,7 +47,7 @@ def local_spectrum(coef, ltap, region, rplanet, ntap=None):
     G, V = G[:, :ntap], V[:ntap]
 
     grid = GLQGrid(lmax + ltap)
-    # The potential at rplanet: sum of unit coefficients times unit harmonics
+    # the potential at rplanet: sum of unit coefficients times unit harmonics
     field = grid.synth(coef, unit=True)
 
     ls = np.arange(lmax + 1)
@@ -53,7 +60,7 @@ def local_spectrum(coef, ltap, region, rplanet, ntap=None):
         tapered[a] = fact * degree_sums(prod ** 2, lmax) / (2 * ls + 1)
     weights = V / V.sum()
     spec = weights @ tapered
-    # Convert to the field (Lowes-type) spectrum
+    # convert to the field (Lowes-type) spectrum
     conv = (ls + 1) * (2 * ls + 1) ** 2 / rplanet ** 2
     spec = spec * conv
     tapered = tapered * conv[None, :]
@@ -64,7 +71,7 @@ def local_spectrum(coef, ltap, region, rplanet, ntap=None):
 
 
 def coupling_matrix(ltap, lmax):
-    """Multitaper coupling matrix M [lmax+1, lmax+1] (exact).
+    """Builds the multitaper coupling matrix M [lmax+1, lmax+1] (exact).
 
     For a per-coefficient spectrum s, the expected local spectrum is M @ s.
     """
@@ -83,7 +90,7 @@ def coupling_matrix(ltap, lmax):
 
 
 def _schmidt01(lmax, x):
-    """Schmidt semi-normalized Legendre P_l0 and P_l1 (no Condon-Shortley phase)."""
+    """Computes Schmidt semi-normalized Legendre P_l0 and P_l1 (no Condon-Shortley phase)."""
     P, _ = legendre_4pi(lmax, x)
     scale = 1.0 / np.sqrt(2 * np.arange(lmax + 1) + 1.0)
     return P[:, 0] * scale[:, None], P[:, 1] * scale[:, None]
@@ -91,11 +98,11 @@ def _schmidt01(lmax, x):
 
 @lru_cache(maxsize=4096)
 def _patch_shape(patch_deg, lmax):
-    """Part of the spectrum that depends only on the patch size (cached)."""
+    """Computes the part of the spectrum that depends only on the patch size (cached)."""
     th = np.radians(patch_deg)
     x0 = np.cos(th)
     ls = np.arange(1, lmax + 1)
-    # Integrals from x0 to 1 of P_l0*P_10 and P_l1*P_11 (Schmidt), exact by
+    # integrals from x0 to 1 of P_l0*P_10 and P_l1*P_11 (Schmidt), exact by
     # Gauss-Legendre quadrature (the integrands are polynomials)
     xg, wg = np.polynomial.legendre.leggauss(lmax // 2 + 4)
     x = 0.5 * (1 - x0) * xg + 0.5 * (1 + x0)
@@ -110,7 +117,7 @@ def _patch_shape(patch_deg, lmax):
 
 
 def wieczorek_spectrum(rsource, patch_deg, rplanet, lmax, ltap=0, M=None, mag=1.0):
-    """Spectrum of a layer of randomly magnetized circular patches at radius rsource.
+    """Computes the spectrum of a layer of randomly magnetized circular patches.
 
     rsource    radius of the magnetized layer [km]
     patch_deg  angular radius of the magnetized patches [degrees]
@@ -137,22 +144,25 @@ def wieczorek_spectrum(rsource, patch_deg, rplanet, lmax, ltap=0, M=None, mag=1.
 
 
 def best_amplitude(model, obs, sig):
-    """Scale factor A that best fits A*model to obs, weighted by 1/sig."""
+    """Returns the scale factor A that best fits A*model to obs, weighted by 1/sig."""
     f = np.asarray(model) / sig
     g = np.asarray(obs) / sig
     return float(f @ g / (f @ f))
 
 
 def reduced_chisq(model, obs, sig, lrng, nparam=3):
-    """Reduced chi-square over the degree range lrng (inclusive)."""
+    """Returns the reduced chi-square over the degree range lrng (inclusive)."""
     ls = np.arange(min(lrng), max(lrng) + 1)
     r = (model[ls] - obs[ls]) / sig[ls]
     return float(np.sum(r ** 2) / (ls.size - nparam))
 
 
 def choose_ltap(region, min_conc=0.5, ltap_max=30):
-    """Smallest taper bandwidth whose best taper has more than min_conc of its
-    energy inside the region. Returns (ltap, concentration of the best taper)."""
+    """Finds the smallest taper bandwidth with one well-concentrated taper.
+
+    The best taper must have more than min_conc of its energy inside the
+    region. Returns (ltap, concentration of the best taper).
+    """
     for ltap in range(1, ltap_max + 1):
         V = scalar_slepian(region, ltap)[1]
         if V[0] > min_conc:

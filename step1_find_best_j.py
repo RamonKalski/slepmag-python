@@ -1,13 +1,23 @@
-"""Step 1: models for many J, scored on held-out data.
+"""
+step1_find_best_j.py
+
+Step 1: builds models for many J and scores them on held-out data.
 
 Each run takes a random equal-area subsample of the data inside the
 inversion region, builds a model for every J, and measures the misfit to
 the data that were left out. Results are saved as one "part" file. Run this
 several times (with different PART_NAME) to spread the work, then merge the
 parts with step 2.
+
+Usage:
+    python step1_find_best_j.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
 import time
+
 import numpy as np
 
 import settings as S
@@ -18,7 +28,11 @@ from slepmag.subsample import icosphere, cell_of_points, eq_area_subsample
 from slepmag.inversion import slepian_design, irls_solve
 from slepmag.harmonics import gradient_at_points, n_coef
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 PART_NAME = "part1"
 NRUNS = 5                  # random subsamples in this part
 NPTS = 86                  # target points kept per mesh triangle
@@ -30,8 +44,13 @@ SEED = None                # set a number for repeatable runs (a different one f
 
 
 def rms(x, axis=0):
+    """Returns the root mean square along an axis."""
     return np.sqrt(np.mean(x ** 2, axis=axis))
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     S.check()
@@ -40,7 +59,7 @@ def main():
     region = make_region(S.INVERSION_REGION)
     d = load_data(S.DATA_FILE, S.DATA_COLUMNS, S.RPLANET, S.DATA_VARIABLE)
 
-    # Cut to the region plus a margin, then mark points inside the region
+    # cut to the region plus a margin, then mark points inside the region
     cut = region.contains(d["lon"], d["lat"], extend=EXTEND)
     d = {k: v[cut] for k, v in d.items()}
     inside = region.contains(d["lon"], d["lat"])
@@ -49,7 +68,7 @@ def main():
     rsat = round(float(np.mean(d["rad"][inside])))
     print("Points in region: {}, mean satellite radius {} km".format(inside.sum(), rsat))
 
-    # Number of Slepian functions for each SF value
+    # number of Slepian functions for each SF value
     ncoef = n_coef(S.LMAX)
     Js = np.clip(np.round(SF * region.area_fraction() * ncoef), 1, ncoef).astype(int)
     if len(np.unique(Js)) < len(Js):
@@ -80,7 +99,7 @@ def main():
             coefs[:, i] = H[:, :J] @ s
         del F
 
-        # Misfit to the left-out data
+        # misfit to the left-out data
         pred = gradient_at_points(coefs, theta[test], phi[test], d["rad"][test], S.RPLANET)
         errBr[run] = rms(d["Br"][test][:, None] - pred[0])
         errBt[run] = rms(d["Bt"][test][:, None] - pred[1])

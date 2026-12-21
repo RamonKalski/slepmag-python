@@ -1,10 +1,16 @@
-"""Equal-area random subsampling of satellite data.
+"""
+subsample.py
+
+Equal-area random subsampling of satellite data.
 
 The sphere is split into near-equal-area triangles by repeatedly dividing an
 icosahedron. A point is kept with probability
 npts / (number of points in its triangle), so dense areas are thinned and
 each triangle keeps about npts points on average.
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -12,7 +18,7 @@ from .regions import _xyz
 
 
 def icosphere(npoints):
-    """Vertices and triangles of a subdivided icosahedron.
+    """Builds the vertices and triangles of a subdivided icosahedron.
 
     Divides until there are at least npoints vertices (same rule as
     the original subsampling). nsph = 1000 gives 2562 vertices and 5120 triangles.
@@ -37,6 +43,7 @@ def icosphere(npoints):
         newf = []
 
         def mid(a, b):
+            """Returns the vertex halfway between a and b (made only once)."""
             key = (min(a, b), max(a, b))
             if key not in cache:
                 p = verts[a] + verts[b]
@@ -52,12 +59,12 @@ def icosphere(npoints):
 
 
 def cell_of_points(lon, lat, verts, faces):
-    """Index of the triangle that holds each point."""
+    """Returns the index of the triangle that holds each point."""
     p = np.column_stack(_xyz(lon, lat))
     a, b, c = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
     cent = a + b + c
     cent /= np.linalg.norm(cent, axis=1)[:, None]
-    # Make every triangle counter-clockwise seen from outside
+    # make every triangle counter-clockwise seen from outside
     flip = np.einsum("ij,ij->i", np.cross(b - a, c - a), cent) < 0
     b2 = np.where(flip[:, None], c, b)
     c2 = np.where(flip[:, None], b, c)
@@ -76,14 +83,14 @@ def cell_of_points(lon, lat, verts, faces):
             & (np.einsum("ij,ij->i", q, n3[j]) >= -1e-12)
         idx = np.where(todo)[0][ok]
         cell[idx] = j[ok]
-    # Fall back to the nearest triangle for any rounding misses
+    # fall back to the nearest triangle for any rounding misses
     miss = cell < 0
     cell[miss] = near[miss, 0]
     return cell
 
 
 def eq_area_subsample(lon, lat, nsph, npts, rng=None, cells=None):
-    """Random equal-area subsample. Returns a boolean array (True = keep).
+    """Picks a random equal-area subsample. Returns a boolean array (True = keep).
 
     lon, lat  point coordinates [degrees]
     nsph      fineness of the triangle mesh (see icosphere)

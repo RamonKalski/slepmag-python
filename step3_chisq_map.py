@@ -1,10 +1,20 @@
-"""Step 3: local spectrum and chi-square map for one model.
+"""
+step3_chisq_map.py
+
+Step 3: makes the local spectrum and chi-square map for one model.
 
 Takes the mean model for the chosen J, computes its multitaper spectrum in
 the spectrum region, and compares it with the model of a layer of randomly
 magnetized patches over a grid of source depths and patch sizes.
+
+Usage:
+    python step3_chisq_map.py
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
 """
+
 import os
+
 import numpy as np
 
 import settings as S
@@ -13,7 +23,11 @@ from slepmag.regions import make_region
 from slepmag.spectrum import local_spectrum
 from slepmag.depth import chisq_grid, min_chisq_per_depth, depth_ranges, chisq_sigma
 
+
+# ---------------------------------------------------------------------------
 # Settings
+# ---------------------------------------------------------------------------
+
 MODELS_FILE = os.path.join(S.RESULTS_DIR, "models.npz")
 J_CHOICE = None                                  # which J (None = transition of the misfit curve)
 DEPTHS = np.arange(0.0, 100.0 + 1e-9, 0.5)       # source depths [km]
@@ -21,6 +35,10 @@ PATCH_DEG = np.round(np.arange(0.05, 2.09 + 1e-9, 0.02), 2)   # patch radii [deg
 NTAP = None                                      # tapers (None = all)
 SAVE_NAME = None                                 # None = name built from the settings
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     S.check()

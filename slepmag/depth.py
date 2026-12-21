@@ -1,11 +1,18 @@
-"""Source depth from a local spectrum.
-
-chisq_grid           chi-square over a grid of source radius and patch size
-min_chisq_per_depth  smallest chi-square at each depth
-fit_source_depth     best depth and patch size by a simplex search
-chisq_sigma          spread of the reduced chi-square expected from chance
-depth_ranges         depths that fit within chi-square 1, 1 + sigma, ...
 """
+depth.py
+
+Finds the source depth from a local spectrum.
+
+Functions:
+    chisq_grid           chi-square over a grid of source radius and patch size
+    min_chisq_per_depth  smallest chi-square at each depth
+    fit_source_depth     best depth and patch size by a simplex search
+    chisq_sigma          spread of the reduced chi-square expected from chance
+    depth_ranges         depths that fit within chi-square 1, 1 + sigma, ...
+
+Ramon Kalski, 2026. GPL-3.0 License (see LICENSE).
+"""
+
 import numpy as np
 from scipy.optimize import minimize
 
@@ -13,7 +20,7 @@ from .spectrum import coupling_matrix, wieczorek_spectrum, best_amplitude, reduc
 
 
 def _misfit(rs, th, spec, sig, lrng, ltap, rplanet, M):
-    """Reduced chi-square of the patch model with its best amplitude."""
+    """Returns the reduced chi-square of the patch model with its best amplitude."""
     ls = np.arange(min(lrng), max(lrng) + 1)
     w = wieczorek_spectrum(rs, th, rplanet, len(spec) - 1, ltap, M)
     A = best_amplitude(w[ls], spec[ls], sig[ls])
@@ -21,7 +28,7 @@ def _misfit(rs, th, spec, sig, lrng, ltap, rplanet, M):
 
 
 def chisq_grid(spec, sig, rsource, patch_deg, lrng, ltap, rplanet, verbose=True):
-    """Reduced chi-square for every (source radius, patch size) pair.
+    """Computes the reduced chi-square for every (source radius, patch size) pair.
 
     Returns an array [len(rsource), len(patch_deg)].
     """
@@ -36,13 +43,13 @@ def chisq_grid(spec, sig, rsource, patch_deg, lrng, ltap, rplanet, verbose=True)
 
 
 def min_chisq_per_depth(csq):
-    """Smallest chi-square over patch size, for each source radius."""
+    """Returns the smallest chi-square over patch size, for each source radius."""
     return np.nanmin(csq, axis=1)
 
 
 def fit_source_depth(spec, sig, lrng, ltap, rplanet,
                      patch_bounds=(0.01, 5.0), depth_bounds=(0.0, 300.0)):
-    """Best-fitting source depth, patch size and amplitude.
+    """Finds the best-fitting source depth, patch size and amplitude.
 
     The amplitude is solved exactly for each trial point. The search over
     depth and patch size starts from the best point of a coarse grid and runs
@@ -53,7 +60,7 @@ def fit_source_depth(spec, sig, lrng, ltap, rplanet,
     """
     M = coupling_matrix(ltap, len(spec) - 1)
 
-    # Coarse grid for the starting point, inside the bounds
+    # coarse grid for the starting point, inside the bounds
     depths = np.linspace(depth_bounds[0], depth_bounds[1], 61)
     patches = np.unique(np.clip([0.1, 0.5, 1.0, 1.5, 2.0], *patch_bounds))
     best = (np.inf, None)
@@ -80,14 +87,17 @@ def fit_source_depth(spec, sig, lrng, ltap, rplanet,
 
 
 def chisq_sigma(lrng, nparam=3):
-    """Standard deviation of the reduced chi-square expected from chance,
-    sqrt(2/nu), with nu = (number of degrees in lrng) - nparam."""
+    """Returns the spread of the reduced chi-square expected from chance.
+
+    This is the standard deviation sqrt(2/nu), with
+    nu = (number of degrees in lrng) - nparam.
+    """
     nu = max(lrng) - min(lrng) + 1 - nparam
     return float(np.sqrt(2.0 / nu))
 
 
 def depth_ranges(min_per_depth, depths, lrng, nsig=(0, 1, 2)):
-    """Shallowest and deepest depth whose lowest chi-square is at most 1 + k*sigma.
+    """Finds the shallowest and deepest depth whose lowest chi-square is at most 1 + k*sigma.
 
     min_per_depth  lowest chi-square at each depth (min_chisq_per_depth)
     depths         the matching depths [km]
